@@ -2,6 +2,17 @@
 
 Read DESIGN.md (Korean blueprint, source of truth), then AGENTS.md, before changes. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-19 native reader, capture screen and wiring (Claude, on the Mac with the iPhone 13)
+This section overrides older statements below (separate cameras, missing extractor, missing UI).
+- `modules/pose-detector/ios/PoseReader.swift` is the single "eye", shared by the app and the Mac tool. `detectPose(frame)` for live frames (max 10/s, balanced segmentation) and `readPhoto(path)` for stills (EXIF applied, accurate segmentation). Both return 45 numbers; `src/domain/observation-values.ts` turns them into an `Observation`. After editing the spec run `npm run codegen:pose`.
+- `npm run read-photos [-- folder]` writes `Observation` JSON next to photos, for `npm run grade`.
+- Flow in `src/FrameApp.tsx`: references -> `ReferenceCheck` -> `CaptureScreen` (VisionCamera, laid out like the stock iPhone camera) -> side-by-side review. `GuideLayer` draws the target box, sentence, level and highlighted limb. Guidance runs on the back camera only. Gemini code is kept but unreachable: `CLOUD_ANALYSIS_ENABLED = false`, and `LiveCoach.tsx` is no longer mounted.
+- Four design adaptations in DESIGN.md section 4 are provisional until the user answers.
+- Verified on the physical iPhone 13: install and launch; reference check on one photo (box and 12 joints visually correct, 0.5-0.8 s); capture screen renders with target box and "no person" sentence; 10 analyses/s with balanced segmentation; one capture, then the side-by-side screen.
+- Verified on the Mac only: 12 sample photos read and inspected; one photo cropped 9 ways graded 8/8 with balanced or accurate segmentation, 5/8 sentences with fast. Directions only, not an accuracy figure.
+- Not verified: live guidance with a person in view, ready state and haptic, roll direction, limb highlight, flicker, heat and battery, landscape, timer, flash, front camera, album save in the new screen.
+- Building: the Korean folder name breaks CocoaPods, so copy the repo to an ASCII path first. Keep nested `dist` folders in node_modules. On this Mac `pod install` needs `RUBYOPT=-rlogger`; unset it before xcodebuild.
+
 ## 2026-12-19 design reset and guidance core (Claude, cloud session, no phone or Mac)
 - The user re-planned the app in an interview. Priority 1: reference-based live feedback computed on device. Priority 2: per-place popular composition ranking. Gemini is not used while shooting; the existing Gemini code stays in place, switched off. See DESIGN.md.
 - New pure TypeScript modules in `src/domain` (no native code, no UI wiring yet):
