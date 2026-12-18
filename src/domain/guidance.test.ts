@@ -46,7 +46,12 @@ test('사람이 레퍼런스보다 작게 나오면 앞으로 가라고 한다',
 test('사람이 레퍼런스보다 크게 나오면 뒤로 가라고 한다', () => {
   const result = evaluateOnce(recipe, fakeObservation({ box: scaledBox(1.15) }));
   assert.equal(result.instruction, 'move-back');
-  assert.equal(result.measurement.status === 'measured' && result.measurement.scaleBasis, 'box');
+  // 15% 크게 나오면 발끝이 화면 아래로 잘린다. 잘린 사람 틀은 잣대에서 빼고 몸의 길이들로만 잰다.
+  assert.deepEqual(result.measurement.status === 'measured' && result.measurement.scaleCues, ['torso', 'shoulders', 'head']);
+
+  // 온몸이 화면 안에 있으면 사람 틀 높이까지 네 가지를 모두 잣대로 쓴다.
+  const inside = evaluateOnce(recipe, fakeObservation({ box: scaledBox(0.8) }));
+  assert.deepEqual(inside.measurement.status === 'measured' && inside.measurement.scaleCues, ['box', 'torso', 'shoulders', 'head']);
 });
 
 test('사람이 한쪽으로 치우치면 카메라를 그쪽으로 돌리라고 한다', () => {
@@ -112,20 +117,20 @@ test('관절을 못 찾아도 구도 안내는 사람 틀만으로 돌아간다'
   assert.equal(blurryAndRight.instruction, 'pan-camera-right');
 });
 
-test('무릎 위까지만 나온 레퍼런스는 사람 틀이 아니라 몸통 길이로 거리를 잰다', () => {
+test('무릎 위까지만 나온 레퍼런스는 잘린 사람 틀이 아니라 몸의 길이들로 거리를 잰다', () => {
   // 발목이 화면 아래로 잘린 레퍼런스(무릎까지 보임).
   const kneeUp = recipeOf({ x: 0.25, y: 0.1, width: 0.5, height: 1.1 });
   assert.equal(kneeUp.crop, 'knee-up');
 
   // 너무 가까이 가서 허리까지만 보인다. 사람 틀 높이는 레퍼런스와 똑같이 화면 아래에서 잘린다.
   const tooClose = evaluateOnce(kneeUp, fakeObservation({ box: { x: 0.15, y: 0.1, width: 0.7, height: 1.54 } }));
-  assert.equal(tooClose.measurement.status === 'measured' && tooClose.measurement.scaleBasis, 'torso');
+  assert.deepEqual(tooClose.measurement.status === 'measured' && tooClose.measurement.scaleCues, ['torso', 'shoulders', 'head']);
   assert.equal(tooClose.measurement.status === 'measured' && tooClose.measurement.crop, 'waist-up');
   assert.equal(tooClose.instruction, 'move-back');
 
   // 너무 멀어서 발끝까지 다 보인다. 사람 틀 높이는 레퍼런스와 거의 같아서 틀만 보면 속는다.
   const tooFar = evaluateOnce(kneeUp, fakeObservation({ box: { x: 0.3, y: 0.1, width: 0.4, height: 0.88 } }));
-  assert.equal(tooFar.measurement.status === 'measured' && tooFar.measurement.scaleBasis, 'torso');
+  assert.deepEqual(tooFar.measurement.status === 'measured' && tooFar.measurement.scaleCues, ['torso', 'shoulders', 'head']);
   assert.equal(tooFar.instruction, 'move-closer');
 });
 

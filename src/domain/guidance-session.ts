@@ -155,17 +155,15 @@ export function createGuidanceSession(
     const blendOptional = (before: number | null, after: number | null) => (
       after == null ? null : before == null ? after : blend(before, after)
     );
+    const samePosition = previous.positionBasis === raw.positionBasis;
     return {
       status: 'measured',
-      // 크기를 재는 기준이 바뀌면(사람 틀 ↔ 몸통) 이전 값과 섞지 않는다.
-      scaleRatio: previous.scaleBasis === raw.scaleBasis ? blend(previous.scaleRatio, raw.scaleRatio) : raw.scaleRatio,
-      scaleBasis: raw.scaleBasis,
-      horizontalOffset: blend(previous.horizontalOffset, raw.horizontalOffset),
-      // 세로 위치도 재는 기준이 바뀌면(몸통 ↔ 어깨 ↔ 코) 이전 값과 섞지 않는다.
-      verticalOffset: previous.verticalBasis === raw.verticalBasis
-        ? blend(previous.verticalOffset, raw.verticalOffset)
-        : raw.verticalOffset,
-      verticalBasis: raw.verticalBasis,
+      scaleRatio: blend(previous.scaleRatio, raw.scaleRatio),
+      scaleCues: raw.scaleCues,
+      // 위치를 재는 기준점이 바뀌면(머리와 어깨 ↔ 어깨 ↔ 사람 틀) 이전 값과 섞지 않는다.
+      horizontalOffset: samePosition ? blend(previous.horizontalOffset, raw.horizontalOffset) : raw.horizontalOffset,
+      verticalOffset: samePosition ? blend(previous.verticalOffset, raw.verticalOffset) : raw.verticalOffset,
+      positionBasis: raw.positionBasis,
       rollOffset: blendOptional(previous.rollOffset, raw.rollOffset),
       poseScore: blendOptional(previous.poseScore, raw.poseScore),
       poseFocus: raw.poseFocus,

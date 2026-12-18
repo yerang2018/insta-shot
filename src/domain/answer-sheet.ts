@@ -4,6 +4,7 @@ import {
   type GuidanceConfig,
   type InstructionId,
   type Measurement,
+  type SizeCue,
 } from './guidance.ts';
 import { isUsableAspect, type Observation } from './observation.ts';
 import { phraseFor, phraseForGuidance } from './phrases.ts';
@@ -153,7 +154,7 @@ const percent = (value: number) => `${Math.round(value * 100)}%`;
 export function describeMeasurement(measurement: Measurement, config: GuidanceConfig = DEFAULT_GUIDANCE_CONFIG): string {
   if (measurement.status === 'no-person') return '사람을 찾지 못함';
   const parts = [
-    `사람 크기 ${signedPercent(measurement.scaleRatio - 1)} (합격선 ${percent(config.scaleTolerance)}, ${measurement.scaleBasis === 'torso' ? '몸통 길이' : '사람 틀'} 기준)`,
+    `사람 크기 ${signedPercent(measurement.scaleRatio - 1)} (합격선 ${percent(config.scaleTolerance)}, ${describeCues(measurement.scaleCues)} 기준)`,
     `가로 ${signedPercent(measurement.horizontalOffset)} (합격선 ${percent(config.offsetToleranceX)})`,
     `세로 ${signedPercent(measurement.verticalOffset)} (합격선 ${percent(config.offsetToleranceY)})`,
   ];
@@ -227,6 +228,12 @@ export function gradeSheet(cases: SheetCase[], config: GuidanceConfig = DEFAULT_
     verdictAccuracy: graded === 0 ? null : verdictCorrect / graded,
     instructionAccuracy: graded === 0 ? null : instructionCorrect / graded,
   };
+}
+
+const CUE_NAMES: Record<SizeCue, string> = { box: '사람 틀', torso: '몸통', shoulders: '어깨 너비', head: '머리와 어깨 사이' };
+
+function describeCues(cues: SizeCue[]): string {
+  return cues.length === 0 ? '잘린 사람 틀' : cues.map((cue) => CUE_NAMES[cue]).join('·');
 }
 
 /** 성적표를 글로 만든다. */

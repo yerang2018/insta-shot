@@ -21,7 +21,18 @@ export type Observation = {
 /** 사람 틀이 비교 틀의 어느 가장자리에 닿았는지(= 그쪽으로 몸이 잘렸는지). */
 export type EdgeContact = { top: boolean; bottom: boolean; left: boolean; right: boolean };
 
-export type ProjectedObservation = Observation & { edges: EdgeContact };
+export type ProjectedObservation = Observation & {
+  edges: EdgeContact;
+  /**
+   * 비교 틀 밖으로 나간 관절까지 포함한 관절 점(비교 틀 기준 좌표라서 0보다 작거나 1보다 클 수 있다).
+   * 사람이 틀 밖으로 조금 벗어났을 때도 크기와 위치를 끊김 없이 재려고 둔다.
+   */
+  allLandmarks: Observation['landmarks'];
+  /** 사람 틀이 카메라 장면의 위나 아래 가장자리에서 잘렸는지. 잘렸으면 틀 높이로 크기를 잴 수 없다. */
+  clippedVertically: boolean;
+  /** 잘라 내기 전 사람 틀의 높이(비교 틀 높이를 1로 본 값). 사람을 못 찾았으면 null. */
+  fullPersonHeight: number | null;
+};
 
 const EDGE_MARGIN = 0.01;
 const MIN_BOX_SIZE = 0.01;
@@ -60,17 +71,24 @@ export function projectIntoGuide(observation: Observation, targetAspect: number)
   const toGuideY = (y: number) => (y - guide.y) / guide.height;
 
   const landmarks: Observation['landmarks'] = {};
+  const allLandmarks: Observation['landmarks'] = {};
   for (const [joint, point] of Object.entries(observation.landmarks) as [PoseJoint, NormalizedPoint | undefined][]) {
     if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
     const x = toGuideX(point.x);
     const y = toGuideY(point.y);
+    allLandmarks[joint] = { x, y, confidence: point.confidence };
     if (x < 0 || x > 1 || y < 0 || y > 1) continue;
     landmarks[joint] = { x, y, confidence: point.confidence };
   }
 
   let person: NormalizedBox | null = null;
+  let clippedVertically = false;
+  let fullPersonHeight: number | null = null;
   const edges: EdgeContact = { top: false, bottom: false, left: false, right: false };
   if (isUsableBox(observation.person)) {
+    clippedVertically = observation.person.y <= EDGE_MARGIN
+      || observation.person.y + observation.person.height >= 1 - EDGE_MARGIN;
+    fullPersonHeight = observation.person.height / guide.height;
     const rawLeft = toGuideX(observation.person.x);
     const rawTop = toGuideY(observation.person.y);
     const rawRight = toGuideX(observation.person.x + observation.person.width);
@@ -93,6 +111,9 @@ export function projectIntoGuide(observation: Observation, targetAspect: number)
     person,
     landmarks,
     edges,
+    allLandmarks,
+    clippedVertically,
+    fullPersonHeight,
   };
   if (typeof observation.rollDegrees === 'number' && Number.isFinite(observation.rollDegrees)) {
     projected.rollDegrees = observation.rollDegrees;
