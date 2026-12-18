@@ -1,5 +1,6 @@
 import type { InstructionId, Strength } from './guidance.ts';
 import type { LimbFocus, LimbName, ScreenSide } from './pose-limbs.ts';
+import type { ReviewLevel, ReviewPoint, ShotReview } from './shot-review.ts';
 
 /**
  * 안내 문장 모음.
@@ -123,4 +124,40 @@ export function phraseForGuidance(
   poseFocus: LimbFocus | null = null,
 ): string {
   return instruction === 'adjust-pose' ? posePhraseFor(poseFocus) : phraseFor(instruction, strength);
+}
+
+/** 찍은 사진을 레퍼런스와 비교한 뒤 결과 화면에 띄우는 한 줄 평가. */
+export const REVIEW_HEADLINES: Record<ReviewLevel | 'no-person', string> = {
+  match: '레퍼런스와 구도가 잘 맞아요',
+  close: '거의 비슷해요. 조금만 다듬으면 돼요',
+  different: '레퍼런스와 구도가 꽤 달라요',
+  'no-person': '이 사진에서는 사람을 못 찾았어요',
+};
+
+/** 무엇이 달랐는지. {n}에는 숫자가 들어간다. */
+export const REVIEW_POINTS: Record<ReviewPoint, string> = {
+  'person-small': '사람이 레퍼런스보다 {n}% 작게 나왔어요',
+  'person-large': '사람이 레퍼런스보다 {n}% 크게 나왔어요',
+  'person-left': '사람이 레퍼런스보다 왼쪽에 있어요',
+  'person-right': '사람이 레퍼런스보다 오른쪽에 있어요',
+  'person-high': '사람이 레퍼런스보다 위쪽에 있어요',
+  'person-low': '사람이 레퍼런스보다 아래쪽에 있어요',
+  'pose-differs': '포즈가 레퍼런스와 달라요',
+};
+
+/** 다시 찍을 때의 한마디 앞에 붙는 말. */
+export const REVIEW_NEXT_PREFIX = '다시 찍는다면: ';
+
+export type ReviewText = { headline: string; points: string[]; next: string | null };
+
+/** 결과 화면에 띄울 글. 어긋난 항목은 심한 것부터 최대 maxPoints개만 보여 준다. */
+export function reviewTextFor(review: ShotReview, maxPoints = 2): ReviewText {
+  if (review.status === 'no-person') return { headline: REVIEW_HEADLINES['no-person'], points: [], next: null };
+  return {
+    headline: REVIEW_HEADLINES[review.level],
+    points: review.findings.slice(0, maxPoints).map((finding) => REVIEW_POINTS[finding.point].replace('{n}', String(finding.amountPercent))),
+    next: review.nextInstruction === 'hold'
+      ? null
+      : REVIEW_NEXT_PREFIX + phraseForGuidance(review.nextInstruction, review.nextStrength, review.poseFocus),
+  };
 }
