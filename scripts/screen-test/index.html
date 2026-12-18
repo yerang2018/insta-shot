@@ -4,48 +4,73 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>화면 보고 안내 시험하기</title>
+<meta name="claude:search" content="카메라 앱의 구도 안내가 맞는지 보는 시험 화면. 사람 사진을 고르면 사진이 열 단계로 멀어지고 가까워지고 옆으로 움직이며, 단계마다 폰에 떠야 하는 문장을 보여 준다. 세워 둔 폰으로 이 화면을 비추고 같은지 다른지 누르면 결과가 정리된다. 어두운 바탕에 세로 3:4 무대가 있는 한 화면짜리 도구.">
 <!--
   아이폰을 세워 두고 이 화면을 비추면, 사진 속 사람이 정해진 순서로 멀어지고 가까워지고 옆으로 움직인다.
   단계마다 "폰에 떠야 하는 문장"을 보여 주므로, 폰에 뜬 문장과 같은지만 보면 된다.
   사진은 이 브라우저 안에서만 쓰이고 어디에도 올라가지 않는다. 쓰는 법은 README.md.
 -->
 <style>
+  /* 배치: 왼쪽에 설명과 단계 카드, 오른쪽에 아이폰 카메라 화면과 같은 3:4 무대. 카메라 앱처럼 어두운 한 가지 테마만 쓴다. */
+  :root {
+    color-scheme: dark;
+    --ground: #0b0b0c;      /* 바탕 */
+    --panel: #1c1c1e;       /* 카드와 버튼 */
+    --line: #3a3a3c;        /* 테두리 */
+    --ink: #f5f5f7;         /* 본문 */
+    --quiet: #a1a1a6;       /* 덜 중요한 글 */
+    --mark: #ffd60a;        /* 카메라 앱의 노란색: 모서리 표시와 소제목 */
+    --go: #30d158;          /* 맞음, 초록불 문장 */
+    --stop: #ff453a;        /* 다름 */
+    --action: #0a84ff;      /* 주 버튼 */
+    --stage: #4a4a4c;       /* 사진 밖 빈 자리 */
+    --body: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+  }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
-  body { display: flex; background: #0b0b0c; color: #f5f5f7; font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
-  #side { width: 380px; flex: none; padding: 22px 22px 40px; overflow-y: auto; border-right: 1px solid #2c2c2e; }
-  h1 { font-size: 20px; margin: 0 0 6px; }
-  h2 { font-size: 15px; margin: 22px 0 8px; color: #ffd60a; }
-  p, li, label { font-size: 14px; line-height: 1.55; color: #d1d1d6; }
+  body { display: flex; background: var(--ground); color: var(--ink); font-family: var(--body); }
+  [hidden] { display: none !important; }
+  #side { width: 380px; flex: none; padding: 22px 22px 40px; overflow-y: auto; border-right: 1px solid var(--line); }
+  h1 { font-size: 20px; margin: 0 0 6px; text-wrap: balance; }
+  h2 { font-size: 15px; margin: 22px 0 8px; color: var(--mark); text-wrap: balance; }
+  p, li, label { font-size: 14px; line-height: 1.6; color: var(--ink); opacity: .86; word-break: keep-all; }
   p { margin: 6px 0; }
   ol { margin: 6px 0; padding-left: 20px; }
-  button, .file { font: inherit; font-size: 14px; font-weight: 600; color: #fff; background: #2c2c2e; border: 1px solid #48484a; border-radius: 10px; padding: 9px 13px; cursor: pointer; }
-  button:hover, .file:hover { background: #3a3a3c; }
-  button.primary { background: #0a84ff; border-color: #0a84ff; }
+  label { display: block; }
+  button, .file { display: inline-block; font: inherit; font-size: 14px; font-weight: 600; opacity: 1; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 13px; cursor: pointer; }
+  button:hover, .file:hover { border-color: var(--quiet); }
+  button:focus-visible, .file:focus-within, input:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+  button.primary { background: var(--action); border-color: var(--action); color: #fff; }
   button:disabled { opacity: .4; cursor: default; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
   input[type=range] { width: 100%; }
-  input[type=file] { display: none; }
-  #now { margin-top: 14px; padding: 16px; border-radius: 14px; background: #1c1c1e; border: 1px solid #3a3a3c; }
-  #stepCount { font-size: 13px; color: #98989d; }
-  #stepName { font-size: 24px; font-weight: 800; margin: 4px 0 10px; }
-  #wantLabel { font-size: 13px; color: #98989d; }
-  #want { font-size: 26px; font-weight: 800; color: #30d158; margin: 2px 0 2px; word-break: keep-all; }
-  #wantAlso { font-size: 13px; color: #98989d; min-height: 18px; }
+  .file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  #now { margin-top: 14px; padding: 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
+  #stepCount, #wantLabel, #wantAlso { font-size: 13px; color: var(--quiet); font-variant-numeric: tabular-nums; }
+  #stepName { font-size: 24px; font-weight: 800; margin: 4px 0 10px; word-break: keep-all; }
+  #want { font-size: 26px; font-weight: 800; color: var(--go); margin: 2px 0; word-break: keep-all; }
+  #wantAlso { min-height: 18px; }
   #results { margin: 10px 0 0; padding: 0; list-style: none; }
-  #results li { font-size: 13px; padding: 3px 0; }
-  .ok { color: #30d158; } .no { color: #ff453a; }
-  #stageWrap { flex: 1; display: flex; align-items: center; justify-content: center; min-width: 0; }
-  #stage { position: relative; height: 96vh; aspect-ratio: 3 / 4; max-width: 100%; overflow: hidden; background: #4a4a4c; }
+  #results li { font-size: 13px; padding: 3px 0; opacity: 1; }
+  .ok { color: var(--go); } .no { color: var(--stop); }
+  #summary { width: 100%; font: inherit; font-size: 13px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+  #stageWrap { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  #stage { position: relative; flex: none; overflow: hidden; background: var(--stage); }
   #photo { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform 1.2s ease-in-out; max-width: none; user-select: none; -webkit-user-drag: none; }
   #photo.instant { transition: none; }
-  .corner { position: absolute; width: 34px; height: 34px; border: 0 solid #ffd60a; opacity: .9; pointer-events: none; }
+  .corner { position: absolute; width: 34px; height: 34px; border: 0 solid var(--mark); pointer-events: none; }
   .corner.tl { left: 0; top: 0; border-left-width: 4px; border-top-width: 4px; }
   .corner.tr { right: 0; top: 0; border-right-width: 4px; border-top-width: 4px; }
   .corner.bl { left: 0; bottom: 0; border-left-width: 4px; border-bottom-width: 4px; }
   .corner.br { right: 0; bottom: 0; border-right-width: 4px; border-bottom-width: 4px; }
-  [hidden] { display: none !important; }
-  #empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; color: #d1d1d6; font-size: 16px; padding: 30px; }
+  #empty { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; text-align: center; font-size: 16px; padding: 30px; word-break: keep-all; }
+  #empty svg { width: 30%; max-width: 150px; opacity: .55; }
+  @media (prefers-reduced-motion: reduce) { #photo { transition: none; } }
+  @media (max-width: 760px) {
+    body { flex-direction: column; }
+    #side { width: auto; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+    #stageWrap { height: auto; min-height: 420px; flex: none; }
+  }
 </style>
 </head>
 <body>
@@ -57,7 +82,7 @@
   <h2>1. 사진 고르기</h2>
   <p>아이폰 앨범에도 있는 사진으로, 사람 한 명이 서 있는 세로 사진이 좋아요. 사진은 이 컴퓨터 밖으로 나가지 않아요.</p>
   <div class="row">
-    <label class="file">내 사진 고르기<input id="file" type="file" accept="image/*"></label>
+    <label class="file">사진 고르기<input id="file" type="file" accept="image/*"></label>
     <button id="sample">연습용 사진 쓰기</button>
   </div>
 
@@ -99,14 +124,17 @@
     <button id="copy" disabled>결과 복사</button>
     <button id="back">처음 화면으로</button>
   </div>
-  <textarea id="summary" rows="12" style="width:100%" hidden readonly></textarea>
+  <textarea id="summary" rows="12" aria-label="시험 결과" hidden readonly></textarea>
   </div>
 </div>
 
 <div id="stageWrap">
   <div id="stage">
     <img id="photo" alt="" draggable="false" hidden>
-    <div id="empty">왼쪽에서 사진을 골라 주세요</div>
+    <div id="empty">
+      <svg viewBox="0 0 60 120" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="30" cy="14" r="10"/><path d="M30 24v44M30 34l-18 22M30 34l18 22M30 68l-12 46M30 68l12 46"/></svg>
+      <span id="emptyText">사진을 고르면 여기에 사람이 나와요</span>
+    </div>
     <div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
   </div>
 </div>
@@ -129,8 +157,8 @@ const STEPS = [
 ];
 const SAMPLE_URL = 'https://images.unsplash.com/photo-1617137968427-85924c800a22?w=1400&q=80&fm=jpg';
 const STAGE_ASPECT = 0.75;      // 3:4, 아이폰 카메라 화면
-// 사진을 잘라 내려받는 기능은 파일로 직접 열었을 때만 된다(브라우저가 내려받기를 막는 곳에서는 숨긴다).
-const CAN_DOWNLOAD = location.protocol === 'file:' || location.hostname === 'localhost';
+// 사진을 잘라 내려받기와 연습용 사진 받아 오기는 파일로 직접 열었을 때만 된다. 그것을 막는 곳에서는 숨긴다.
+const OPENED_AS_FILE = location.protocol === 'file:' || location.hostname === 'localhost';
 
 const $ = (id) => document.getElementById(id);
 const photo = $('photo'), stage = $('stage');
@@ -224,9 +252,17 @@ $('file').addEventListener('change', (event) => {
 });
 $('sample').addEventListener('click', () => { photo.crossOrigin = 'anonymous'; photo.src = SAMPLE_URL; });
 photo.addEventListener('load', loaded);
-photo.addEventListener('error', () => { $('empty').hidden = false; $('empty').textContent = '사진을 불러오지 못했어요. "내 사진 고르기"로 해 주세요.'; });
+photo.addEventListener('error', () => { photo.hidden = true; $('empty').hidden = false; $('emptyText').textContent = '사진을 불러오지 못했어요. "사진 고르기"로 다른 사진을 골라 주세요.'; });
 for (const id of ['zoom', 'shiftX', 'shiftY']) $(id).addEventListener('input', () => place(true));
-window.addEventListener('resize', () => place(true));
+/** 무대를 남는 자리에 들어가는 가장 큰 3:4로 맞춘다. */
+function fitStage() {
+  const wrap = $('stageWrap');
+  const availableWidth = wrap.clientWidth - 32, availableHeight = wrap.clientHeight - 32;
+  const height = Math.max(240, Math.min(availableHeight, availableWidth / STAGE_ASPECT));
+  stage.style.height = `${height}px`; stage.style.width = `${height * STAGE_ASPECT}px`;
+  place(true);
+}
+window.addEventListener('resize', fitStage);
 
 $('download').addEventListener('click', () => {
   const reference = referenceWindow();
@@ -255,7 +291,9 @@ $('copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(summary()); $('copy').textContent = '복사했어요'; }
   catch { $('summary').hidden = false; $('summary').value = summary(); $('summary').select(); }
 });
-$('cropBox').hidden = !CAN_DOWNLOAD;
+$('cropBox').hidden = !OPENED_AS_FILE;
+$('sample').hidden = !OPENED_AS_FILE;   // 연습용 사진은 인터넷에서 받아 오므로, 바깥 사진을 막는 곳에서는 숨긴다.
+fitStage();
 window.addEventListener('keydown', (event) => {
   if (event.key === '1') answer(true);
   if (event.key === '2') answer(false);
