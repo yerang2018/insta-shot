@@ -75,7 +75,8 @@ enum PoseReader {
   static func read(
     handler: VNImageRequestHandler,
     frameAspect: Double,
-    segmentation: VNGeneratePersonSegmentationRequest.QualityLevel
+    segmentation: VNGeneratePersonSegmentationRequest.QualityLevel,
+    previous: CGRect? = nil
   ) throws -> Reading {
     let poseRequest = VNDetectHumanBodyPoseRequest()
     let bodyRequest = VNDetectHumanRectanglesRequest()
@@ -90,8 +91,12 @@ enum PoseReader {
     let poseBoxes = poses.map(bounds(of:))
 
     // 여러 명이면 가장 크게 나온 사람을 주인공으로 본다.
+    // 단, 직전 장면의 주인공이 그대로 있으면 계속 그 사람을 본다. 크기가 비슷한 두 사람 사이를 오가지 않게 하려는 것이다.
     let candidates = bodies + poseBoxes.compactMap { $0 }
-    guard let main = candidates.max(by: { area($0) < area($1) }) else {
+    let largest = candidates.max(by: { area($0) < area($1) })
+    let same = previous.flatMap { before in candidates.max(by: { overlapRatio($0, before) < overlapRatio($1, before) }).flatMap { overlapRatio($0, before) > 0.4 ? $0 : nil } }
+    let kept = same.flatMap { candidate in area(candidate) >= area(largest ?? candidate) * 0.5 ? candidate : nil }
+    guard let main = kept ?? largest else {
       return Reading(frameAspect: frameAspect, person: nil, landmarks: empty)
     }
 
@@ -111,7 +116,9 @@ enum PoseReader {
 
     let rough = poseBox.map { main.union($0) } ?? main
     let mask = maskRequest.results?.first?.pixelBuffer
-    let person = mask.flatMap { silhouetteBounds(in: $0, near: rough) } ?? rough
+    let silhouette = mask.flatMap { silhouetteBounds(in: $0, near: rough) }
+    // 몸과 떨어져 보이는 손처럼 실루엣에서 빠진 곳도, 관절을 찾았으면 틀 안에 넣는다.
+    let person = silhouette.map { box in poseBox.map { box.union($0) } ?? box } ?? rough
     return Reading(frameAspect: frameAspect, person: person, landmarks: pose)
   }
 
@@ -153,11 +160,24 @@ enum PoseReader {
 
     var columns = [Int](repeating: 0, count: x1 - x0)
     var rows = [Int](repeating: 0, count: y1 - y0)
-    for y in y0..<y1 {
-      for x in x0..<x1 where pixels[y * stride + x] >= 128 {
-        columns[x - x0] += 1
-        rows[y - y0] += 1
-      }
+    // 대략의 틀 안에서 시작해 이어진 부분만 따라간다. 옆에 떨어져 선 사람은 이어져 있지 않아서 들어오지 않는다.
+    let inner = rough.insetBy(dx: rough.width * 0.2, dy: rough.height * 0.1)
+    let spanX = x1 - x0
+    var visited = [Bool](repeating: false, count: spanX * (y1 - y0))
+    var stack = [Int]()
+    func visit(_ x: Int, _ y: Int) {
+      guard x >= x0, x < x1, y >= y0, y < y1, pixels[y * stride + x] >= 128 else { return }
+      let index = (y - y0) * spanX + (x - x0)
+      if !visited[index] { visited[index] = true; stack.append(index) }
+    }
+    for y in max(y0, Int(inner.minY * Double(height)))..<max(y0, min(y1, Int(inner.maxY * Double(height)))) {
+      for x in max(x0, Int(inner.minX * Double(width)))..<max(x0, min(x1, Int(inner.maxX * Double(width)))) { visit(x, y) }
+    }
+    while let index = stack.popLast() {
+      let column = index % spanX, row = index / spanX
+      columns[column] += 1
+      rows[row] += 1
+      for dy in -1...1 { for dx in -1...1 where dx != 0 || dy != 0 { visit(x0 + column + dx, y0 + row + dy) } }
     }
     // 점 하나짜리 잡음은 무시한다.
     let minRow = max(1, (x1 - x0) / 100), minColumn = max(1, (y1 - y0) / 100)
@@ -177,6 +197,12 @@ enum PoseReader {
 
   private static func flip(_ box: CGRect) -> CGRect {
     CGRect(x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height)
+  }
+
+  /// 두 틀이 얼마나 같은 자리인지(0~1).
+  private static func overlapRatio(_ a: CGRect, _ b: CGRect) -> CGFloat {
+    let common = area(a.intersection(b))
+    return common / max(area(a) + area(b) - common, .ulpOfOne)
   }
 
   private static func area(_ box: CGRect) -> CGFloat {
