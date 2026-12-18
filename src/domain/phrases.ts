@@ -48,6 +48,9 @@ export const READING_PHRASES = {
   unsupported: '실시간 안내는 아직 아이폰에서만 돼요',
 } as const;
 
+/** 촬영 화면의 레퍼런스 창에서, 사진을 제대로 읽었을 때. */
+export const FOLLOWING_PHRASE = '이 사진에 맞춰 안내하고 있어요';
+
 export const CROP_PHRASES = {
   'full-body': '전신',
   'knee-up': '무릎 위',

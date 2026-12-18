@@ -10,6 +10,7 @@ This section overrides older statements below (separate cameras, missing extract
 - Four design adaptations in DESIGN.md section 4 are provisional until the user answers.
 - Verified on the physical iPhone 13: install and launch; reference check on one photo (box and 12 joints visually correct, 0.5-0.8 s); capture screen renders with target box and "no person" sentence; 10 analyses/s with balanced segmentation; one capture, then the side-by-side screen.
 - Verified on the Mac only: 12 sample photos read and inspected; one photo cropped 9 ways graded 8/8 with balanced or accurate segmentation, 5/8 sentences with fast. Directions only, not an accuracy figure.
+- Also seen on the iPhone: settings sheet, reference sheet and first screen render; the camera opens about 0.6 s after leaving the check screen (debug build).
 - Not verified: live guidance with a person in view, ready state and haptic, roll direction, limb highlight, flicker, heat and battery, landscape, timer, flash, front camera, album save in the new screen.
 - Building: the Korean folder name breaks CocoaPods, so copy the repo to an ASCII path first. Keep nested `dist` folders in node_modules. On this Mac `pod install` needs `RUBYOPT=-rlogger`; unset it before xcodebuild.
 

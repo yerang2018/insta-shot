@@ -9,6 +9,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { createGuidanceSession, type GuidanceOutput } from './domain/guidance-session';
 import { lensPresets } from './domain/lens';
 import { observationFromValues } from './domain/observation-values';
+import { FOLLOWING_PHRASE } from './domain/phrases';
 import type { Photo } from './domain/session';
 import { readTilt } from './domain/tilt';
 import { limbLine } from './domain/pose-limbs';
@@ -287,7 +288,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, o
 
     <Sheet visible={picker} onClose={() => setPicker(false)}>
       <Image source={{ uri: active.uri }} style={{ width: '100%', height: height * 0.4 }} resizeMode="contain" accessibilityLabel="지금 따라 찍는 레퍼런스" />
-      <Text style={s.pickerStatus}>{readingPhrase(reading)}</Text>
+      <Text style={s.pickerStatus}>{reading?.status === 'ready' ? FOLLOWING_PHRASE : readingPhrase(reading)}</Text>
       {references.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.pickerStrip}>
         {references.map((photo, index) => <Pressable key={photo.id} accessibilityRole="button" accessibilityLabel={`레퍼런스 ${index + 1} 고르기`} accessibilityState={{ selected: photo.id === active.id }}
           onPress={() => onSelect(photo.id)} style={[s.pickerThumb, photo.id === active.id && { borderColor: YELLOW }]}><Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /></Pressable>)}
