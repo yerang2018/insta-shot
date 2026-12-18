@@ -1,4 +1,5 @@
 import type { InstructionId, Strength } from './guidance.ts';
+import type { LimbFocus, LimbName, ScreenSide } from './pose-limbs.ts';
 
 /**
  * 안내 문장 모음.
@@ -34,4 +35,70 @@ export const STRONG_PHRASES: Partial<Record<InstructionId, string>> = {
 
 export function phraseFor(instruction: InstructionId, strength: Strength = 'small'): string {
   return (strength === 'large' ? STRONG_PHRASES[instruction] : undefined) ?? PHRASES[instruction];
+}
+
+/**
+ * 포즈 안내 문장. 어느 부위를 어떻게 해야 하는지까지 알려 준다.
+ * {쪽} 자리에는 아래 SIDE_WORDS의 "화면 왼쪽"이나 "화면 오른쪽"이 들어간다.
+ * 찍는 사람이 화면을 보고 읽으므로, 찍히는 사람 기준(왼팔, 오른팔)이 아니라 화면 기준으로 말한다.
+ * 카메라 화면에 큰 글씨 한 줄로 들어가야 해서, 띄어쓰기를 뺀 글자 수를 16자 이하로 맞춘다.
+ */
+export type PosePhraseKey =
+  | 'arm-raise' | 'arm-lower' | 'arm-match'
+  | 'hand-raise' | 'hand-lower' | 'hand-match'
+  | 'leg-match' | 'foot-match'
+  | 'body-lean-left' | 'body-lean-right'
+  | 'head-lean-left' | 'head-lean-right';
+
+export const POSE_PHRASES: Record<PosePhraseKey, string> = {
+  'arm-raise': '{쪽} 팔을 더 올려 달라고 해요',
+  'arm-lower': '{쪽} 팔을 더 내려 달라고 해요',
+  'arm-match': '{쪽} 팔 모양을 레퍼런스처럼',
+  'hand-raise': '{쪽} 손을 더 올려 달라고 해요',
+  'hand-lower': '{쪽} 손을 더 내려 달라고 해요',
+  'hand-match': '{쪽} 손 위치를 레퍼런스처럼',
+  'leg-match': '{쪽} 다리 모양을 레퍼런스처럼',
+  'foot-match': '{쪽} 발 위치를 레퍼런스처럼',
+  'body-lean-left': '몸을 화면 왼쪽으로 기울여요',
+  'body-lean-right': '몸을 화면 오른쪽으로 기울여요',
+  'head-lean-left': '고개를 화면 왼쪽으로 기울여요',
+  'head-lean-right': '고개를 화면 오른쪽으로 기울여요',
+};
+
+export const SIDE_WORDS: Record<ScreenSide, string> = {
+  left: '화면 왼쪽',
+  right: '화면 오른쪽',
+};
+
+/** 부위 이름을 문장 이름표의 앞부분으로 바꾼다. 위팔은 "팔", 아래팔은 "손", 허벅지는 "다리", 정강이는 "발". */
+function partOf(limb: LimbName): 'arm' | 'hand' | 'leg' | 'foot' | 'body' | 'head' {
+  if (limb === 'torso') return 'body';
+  if (limb === 'head') return 'head';
+  if (limb.endsWith('UpperArm')) return 'arm';
+  if (limb.endsWith('Forearm')) return 'hand';
+  if (limb.endsWith('Thigh')) return 'leg';
+  return 'foot';
+}
+
+/** 그 부위에 맞는 문장 이름표. 맞는 문장이 없는 조합이면 null. */
+export function posePhraseKey(focus: LimbFocus): PosePhraseKey | null {
+  const key = `${partOf(focus.limb)}-${focus.adjustment}`;
+  return key in POSE_PHRASES ? (key as PosePhraseKey) : null;
+}
+
+/** 포즈 안내 한 줄. 어느 부위인지 모르면 "포즈를 레퍼런스처럼"이라는 기본 문장을 쓴다. */
+export function posePhraseFor(focus: LimbFocus | null): string {
+  const key = focus == null ? null : posePhraseKey(focus);
+  if (focus == null || key == null) return PHRASES['adjust-pose'];
+  const side = focus.screenSide == null ? '' : SIDE_WORDS[focus.screenSide];
+  return POSE_PHRASES[key].replace('{쪽}', side).replace(/\s+/g, ' ').trim();
+}
+
+/** 화면에 띄울 한 줄. 포즈 안내일 때만 부위까지 넣어서 말한다. */
+export function phraseForGuidance(
+  instruction: InstructionId,
+  strength: Strength = 'small',
+  poseFocus: LimbFocus | null = null,
+): string {
+  return instruction === 'adjust-pose' ? posePhraseFor(poseFocus) : phraseFor(instruction, strength);
 }

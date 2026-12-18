@@ -64,6 +64,8 @@ export type Measurement =
     poseScore: number | null;
     /** 포즈에서 가장 많이 다른 부위. 포즈 안내 문장을 고를 때 쓴다. */
     poseFocus: LimbFocus | null;
+    /** 비교한 모든 부위의 차이. 포즈를 못 쟀으면 빈 목록. */
+    poseLimbs: LimbFocus[];
     /** 지금 화면에서 사람이 어디까지 나왔는지. */
     crop: CropKind;
   };
@@ -115,6 +117,7 @@ export function measure(
   const limbs = compareLimbs(recipe.landmarks, live.landmarks, recipe.aspect, confidence);
   const poseScore = limbs.status === 'compared' ? limbs.score : null;
   const poseFocus = limbs.status === 'compared' ? limbs.worst : null;
+  const poseLimbs = limbs.status === 'compared' ? limbs.limbs : [];
 
   return {
     status: 'measured',
@@ -125,6 +128,7 @@ export function measure(
     rollOffset,
     poseScore,
     poseFocus,
+    poseLimbs,
     crop: liveCrop,
   };
 }

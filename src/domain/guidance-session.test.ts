@@ -4,7 +4,7 @@ import { createGuidanceSession, type GuidanceOutput, type GuidanceSession } from
 import type { Observation } from './observation.ts';
 import type { NormalizedBox } from './pose-comparison.ts';
 import { buildRecipe } from './recipe.ts';
-import { fakeObservation } from './test-observations.ts';
+import { ARMS_UP, fakeObservation, STANDING } from './test-observations.ts';
 
 const REF_BOX: NormalizedBox = { x: 0.3, y: 0.1, width: 0.4, height: 0.8 };
 const built = buildRecipe(fakeObservation({ box: REF_BOX }));
@@ -157,4 +157,64 @@ test('시각이 뒤로 가도 멈추지 않는다', () => {
   const session = createGuidanceSession(recipe);
   session.update(MATCHING, 1000);
   assert.equal(session.update(MATCHING, 500).instruction, 'hold');
+});
+
+const LEFT_ARM_UP = { ...STANDING, leftElbow: ARMS_UP.leftElbow, leftWrist: ARMS_UP.leftWrist };
+const RIGHT_ARM_UP = { ...STANDING, rightElbow: ARMS_UP.rightElbow, rightWrist: ARMS_UP.rightWrist };
+
+test('포즈 안내는 어느 쪽 어느 부위인지까지 말하고, 그 부위를 함께 내놓는다', () => {
+  const session = createGuidanceSession(recipe);
+  const output = feed(session, fakeObservation({ box: REF_BOX, pose: LEFT_ARM_UP }), 0, 1000).at(-1)!;
+  assert.equal(output.instruction, 'adjust-pose');
+  assert.match(output.phrase, /^화면 왼쪽 (팔|손)을 더 내려 달라고 해요$/);
+  assert.match(output.poseFocus!.limb, /^left(UpperArm|Forearm)$/);
+  assert.equal(output.ready, false);
+});
+
+test('포즈 안내가 아닐 때는 가리키는 부위가 없다', () => {
+  const session = createGuidanceSession(recipe);
+  assert.equal(feed(session, MATCHING, 0, 1000).at(-1)!.poseFocus, null);
+  assert.equal(session.update(NOBODY, 5000).poseFocus, null);
+});
+
+test('두 팔이 다 다를 때 더 많이 다른 쪽이 장면마다 바뀌어도 말하는 부위는 그대로다', () => {
+  const session = createGuidanceSession(recipe);
+  // 두 팔을 다 들었는데, 짝수 장면에서는 왼쪽이 조금 더, 홀수 장면에서는 오른쪽이 조금 더 다르다.
+  const leftWorse = fakeObservation({ box: REF_BOX, pose: { ...ARMS_UP, leftWrist: { x: 0.1, y: -0.02 }, rightWrist: { x: 0.99, y: 0.06 } } });
+  const rightWorse = fakeObservation({ box: REF_BOX, pose: { ...ARMS_UP, rightWrist: { x: 0.9, y: -0.02 }, leftWrist: { x: 0.01, y: 0.06 } } });
+  const phrases = new Set<string>();
+  const sides = new Set<string>();
+  for (let now = 0; now <= 4000; now += 100) {
+    const output = session.update(now % 200 === 0 ? leftWorse : rightWorse, now);
+    assert.equal(output.instruction, 'adjust-pose');
+    phrases.add(output.phrase);
+    sides.add(output.poseFocus!.screenSide!);
+  }
+  assert.equal(sides.size, 1, `말하는 쪽이 바뀜: ${[...phrases].join(' / ')}`);
+});
+
+test('말하던 부위를 고치면 아직 다른 부위로 넘어간다', () => {
+  const session = createGuidanceSession(recipe);
+  const both = fakeObservation({ box: REF_BOX, pose: ARMS_UP });
+  const first = feed(session, both, 0, 1000).at(-1)!;
+  const firstSide = first.poseFocus!.screenSide!;
+
+  // 처음 말한 쪽 팔만 내렸다. 반대쪽 팔은 아직 들고 있다.
+  const fixedOne = fakeObservation({ box: REF_BOX, pose: firstSide === 'left' ? RIGHT_ARM_UP : LEFT_ARM_UP });
+  const outputs = feed(session, fixedOne, 1100, 2500);
+  // 바로 바뀌지 않고 잠깐(0.35초) 이어진 뒤에 바뀐다.
+  assert.equal(outputs[0].poseFocus!.screenSide, firstSide);
+  const last = outputs.at(-1)!;
+  assert.equal(last.instruction, 'adjust-pose');
+  assert.notEqual(last.poseFocus!.screenSide, firstSide);
+  assert.match(last.phrase, firstSide === 'left' ? /^화면 오른쪽/ : /^화면 왼쪽/);
+});
+
+test('포즈를 다 맞추면 포즈 안내가 꺼지고 초록불이 켜진다', () => {
+  const session = createGuidanceSession(recipe);
+  feed(session, fakeObservation({ box: REF_BOX, pose: ARMS_UP }), 0, 1000);
+  const done = feed(session, MATCHING, 1100, 4000).at(-1)!;
+  assert.equal(done.instruction, 'hold');
+  assert.equal(done.poseFocus, null);
+  assert.equal(done.ready, true);
 });
