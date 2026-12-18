@@ -118,6 +118,8 @@ export default function CaptureScreen({ references, active, reading, lastShot, o
   }, []);
   const analysisError = useRef(false);
   const onAnalysisError = useCallback((message: string) => {
+    // 멈춘 분석의 마지막 안내나 초록불이 화면에 남아 있으면 안 된다.
+    live.current.session?.reset(); setShown(null); setLimb(null); setDebugText(null);
     if (analysisError.current) return;
     analysisError.current = true;
     console.warn('pose analysis failed', message);
