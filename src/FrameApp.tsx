@@ -6,7 +6,7 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { initialSession, MAX_REFERENCES, MIN_REFERENCES, sessionReducer } from './domain/session';
 import AnalysisPanel from './AnalysisPanel';
-import CaptureScreen from './CaptureScreen';
+import CaptureScreen, { DEFAULT_CAMERA_SETTINGS } from './CaptureScreen';
 import ReferenceCheck from './ReferenceCheck';
 import { useReferenceReadings } from './useReferenceReadings';
 import VisionCameraProbe from './VisionCameraProbe';
@@ -38,6 +38,7 @@ function Illustration() {
 
 function FrameApp() {
   const [session, dispatch] = useReducer(sessionReducer, initialSession);
+  const [cameraSettings, setCameraSettings] = useState(DEFAULT_CAMERA_SETTINGS);
   const [visionProbe, setVisionProbe] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -113,7 +114,7 @@ function FrameApp() {
   if (stage === 'camera' && active) return <View style={{ flex: 1, backgroundColor: '#000' }}>
     <StatusBar style="light" />
     {visionProbe ? <SafeAreaView style={{ flex: 1 }}><VisionCameraProbe onClose={() => setVisionProbe(false)} /></SafeAreaView>
-      : <CaptureScreen references={references} active={active} reading={readings[active.uri]} lastShot={scene} onSelect={setActiveId}
+      : <CaptureScreen references={references} active={active} reading={readings[active.uri]} lastShot={scene} settings={cameraSettings} onSettings={(change) => setCameraSettings((old) => ({ ...old, ...change }))} onSelect={setActiveId}
         onCaptured={(photo) => { setSaved(false); dispatch({ type: 'captured', photo }); }} onBack={() => dispatch({ type: 'back' })}
         onOpenProbe={__DEV__ ? () => setVisionProbe(true) : undefined} />}
   </View>;

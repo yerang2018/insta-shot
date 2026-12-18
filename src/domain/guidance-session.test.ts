@@ -218,3 +218,11 @@ test('포즈를 다 맞추면 포즈 안내가 꺼지고 초록불이 켜진다'
   assert.equal(done.poseFocus, null);
   assert.equal(done.ready, true);
 });
+
+test('장면이 한동안 끊겼다 돌아오면 옛 초록불을 이어 가지 않는다', () => {
+  const session = createGuidanceSession(recipe);
+  assert.equal(feed(session, MATCHING, 0, 2000).at(-1)!.ready, true);
+  const back = session.update(fakeObservation({ box: { ...REF_BOX, x: REF_BOX.x + 0.25 } }), 62000);
+  assert.equal(back.ready, false);
+  assert.equal(back.instruction, 'pan-camera-right');
+});

@@ -37,6 +37,9 @@ export type SessionTiming = {
 const FOCUS_KEEP_DEGREES = 15;
 const FOCUS_NAME_DEGREES = 20;
 
+/** 장면이 이만큼 끊기면 같은 촬영이 이어진다고 보지 않는다. */
+const FRAME_GAP_MS = 1500;
+
 export const DEFAULT_SESSION_TIMING: SessionTiming = {
   smoothingMs: 250,
   switchDelayMs: 350,
@@ -175,6 +178,8 @@ export function createGuidanceSession(
   }
 
   function update(observation: Observation, nowMs: number): GuidanceOutput {
+    // 앱을 내렸다가 돌아온 경우처럼 장면이 한동안 끊겼으면, 옛 초록불을 이어 가지 않고 처음부터 다시 본다.
+    if (lastUpdateMs != null && nowMs - lastUpdateMs > FRAME_GAP_MS) reset();
     const raw = measure(recipe, observation, config);
 
     if (raw.status === 'no-person') {

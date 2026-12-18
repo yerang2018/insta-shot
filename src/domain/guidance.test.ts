@@ -4,7 +4,7 @@ import { chooseInstruction, DEFAULT_GUIDANCE_CONFIG, evaluateOnce, measure } fro
 import type { NormalizedBox } from './pose-comparison.ts';
 import { phraseFor } from './phrases.ts';
 import { buildRecipe, type Recipe } from './recipe.ts';
-import { ARMS_UP, fakeObservation, placeInFrame } from './test-observations.ts';
+import { ALL_JOINTS, ARMS_UP, fakeObservation, placeInFrame, STANDING } from './test-observations.ts';
 
 const REF_BOX: NormalizedBox = { x: 0.3, y: 0.1, width: 0.4, height: 0.8 };
 
@@ -46,7 +46,7 @@ test('사람이 레퍼런스보다 작게 나오면 앞으로 가라고 한다',
 test('사람이 레퍼런스보다 크게 나오면 뒤로 가라고 한다', () => {
   const result = evaluateOnce(recipe, fakeObservation({ box: scaledBox(1.15) }));
   assert.equal(result.instruction, 'move-back');
-  assert.equal(result.measurement.status === 'measured' && result.measurement.scaleBasis, 'box');
+  assert.equal(result.measurement.status === 'measured' && result.measurement.scaleBasis, 'segments');
 });
 
 test('사람이 한쪽으로 치우치면 카메라를 그쪽으로 돌리라고 한다', () => {
@@ -119,13 +119,13 @@ test('무릎 위까지만 나온 레퍼런스는 사람 틀이 아니라 몸통 
 
   // 너무 가까이 가서 허리까지만 보인다. 사람 틀 높이는 레퍼런스와 똑같이 화면 아래에서 잘린다.
   const tooClose = evaluateOnce(kneeUp, fakeObservation({ box: { x: 0.15, y: 0.1, width: 0.7, height: 1.54 } }));
-  assert.equal(tooClose.measurement.status === 'measured' && tooClose.measurement.scaleBasis, 'torso');
+  assert.equal(tooClose.measurement.status === 'measured' && tooClose.measurement.scaleBasis, 'segments');
   assert.equal(tooClose.measurement.status === 'measured' && tooClose.measurement.crop, 'waist-up');
   assert.equal(tooClose.instruction, 'move-back');
 
   // 너무 멀어서 발끝까지 다 보인다. 사람 틀 높이는 레퍼런스와 거의 같아서 틀만 보면 속는다.
   const tooFar = evaluateOnce(kneeUp, fakeObservation({ box: { x: 0.3, y: 0.1, width: 0.4, height: 0.88 } }));
-  assert.equal(tooFar.measurement.status === 'measured' && tooFar.measurement.scaleBasis, 'torso');
+  assert.equal(tooFar.measurement.status === 'measured' && tooFar.measurement.scaleBasis, 'segments');
   assert.equal(tooFar.instruction, 'move-closer');
 });
 
@@ -167,4 +167,54 @@ test('일치도는 많이 다를수록 낮아진다', () => {
   const wayOff = evaluateOnce(recipe, fakeObservation({ box: scaledBox(0.5) })).matchPercent!;
   assert.ok(exact > slightlyOff && slightlyOff > wayOff, `${exact} > ${slightlyOff} > ${wayOff}`);
   assert.ok(slightlyOff >= 70, `${slightlyOff}`);
+});
+
+// --- 사람 틀이 화면에 잘렸을 때 (실제 사진 시험에서 잘못된 초록불이 나던 경우) ---
+
+function boxOnly(box: NormalizedBox) {
+  return { ...fakeObservation({ box, hidden: ALL_JOINTS }), person: box };
+}
+function sizeOf(reference: NormalizedBox, live: NormalizedBox) {
+  const made = buildRecipe(boxOnly(reference));
+  assert.ok(made.ok);
+  const evaluation = evaluateOnce(made.recipe, boxOnly(live));
+  assert.equal(evaluation.measurement.status, 'measured');
+  return { evaluation, measured: evaluation.measurement as Extract<typeof evaluation.measurement, { status: 'measured' }> };
+}
+
+test('아래가 잘린 사람 틀은 높이 대신 너비로 크기를 잰다', () => {
+  // 둘 다 아래가 잘려 높이는 비슷하지만, 실제로는 20% 작게 찍혔다.
+  const { evaluation, measured } = sizeOf({ x: 0.25, y: 0.3, width: 0.5, height: 0.7 }, { x: 0.3, y: 0.3, width: 0.4, height: 0.7 });
+  assert.equal(measured.scaleBasis, 'box-width');
+  assert.ok(Math.abs(measured.scaleRatio - 0.8) < 1e-9);
+  assert.equal(evaluation.instruction, 'move-closer');
+});
+
+test('레퍼런스와 달리 사방이 다 잘리면 너무 가깝다고 한다', () => {
+  const { evaluation, measured } = sizeOf({ x: 0.2, y: 0.05, width: 0.6, height: 0.9 }, { x: 0, y: 0, width: 1, height: 1 });
+  assert.equal(measured.scaleBasis, 'box-cut');
+  assert.equal(evaluation.instruction, 'move-back');
+});
+
+test('잴 자가 하나도 없으면 거리는 말하지 않는다', () => {
+  const full = { x: 0, y: 0.2, width: 1, height: 0.8 };
+  const { measured } = sizeOf(full, { ...full, y: 0.22, height: 0.78 });
+  assert.equal(measured.scaleBasis, 'unknown');
+  assert.equal(measured.scaleRatio, 1);
+});
+
+test('한쪽 어깨가 안 보여도 사람이 옆으로 옮겨 간 것처럼 재지 않는다', () => {
+  const box = { x: 0.3, y: 0.1, width: 0.4, height: 0.8 };
+  const made = buildRecipe(fakeObservation({ box }));
+  assert.ok(made.ok);
+  const { measurement } = evaluateOnce(made.recipe, fakeObservation({ box, hidden: ['leftShoulder', 'leftHip'] }));
+  assert.ok(measurement.status === 'measured' && Math.abs(measurement.horizontalOffset) < 1e-9);
+});
+
+test('팔 하나를 굽혀 짧게 보여도 크기는 그대로 잰다', () => {
+  const box = { x: 0.3, y: 0.1, width: 0.4, height: 0.8 };
+  const made = buildRecipe(fakeObservation({ box }));
+  assert.ok(made.ok);
+  const { measurement } = evaluateOnce(made.recipe, fakeObservation({ box, pose: { ...STANDING, leftElbow: { x: 0.28, y: 0.26 }, leftWrist: { x: 0.3, y: 0.22 } } }));
+  assert.ok(measurement.status === 'measured' && Math.abs(measurement.scaleRatio - 1) < 1e-9);
 });

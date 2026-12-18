@@ -3,6 +3,7 @@ import {
   evaluateOnce,
   type GuidanceConfig,
   type InstructionId,
+  SCALE_BASIS_NAMES,
   type Measurement,
 } from './guidance.ts';
 import { isUsableAspect, type Observation } from './observation.ts';
@@ -153,7 +154,7 @@ const percent = (value: number) => `${Math.round(value * 100)}%`;
 export function describeMeasurement(measurement: Measurement, config: GuidanceConfig = DEFAULT_GUIDANCE_CONFIG): string {
   if (measurement.status === 'no-person') return '사람을 찾지 못함';
   const parts = [
-    `사람 크기 ${signedPercent(measurement.scaleRatio - 1)} (합격선 ${percent(config.scaleTolerance)}, ${measurement.scaleBasis === 'torso' ? '몸통 길이' : '사람 틀'} 기준)`,
+    `사람 크기 ${signedPercent(measurement.scaleRatio - 1)} (합격선 ${percent(config.scaleTolerance)}, ${SCALE_BASIS_NAMES[measurement.scaleBasis]} 기준)`,
     `가로 ${signedPercent(measurement.horizontalOffset)} (합격선 ${percent(config.offsetToleranceX)})`,
     `세로 ${signedPercent(measurement.verticalOffset)} (합격선 ${percent(config.offsetToleranceY)})`,
   ];

@@ -1,13 +1,10 @@
-import type { NormalizedBox, PoseAction } from './pose-comparison.ts';
+import type { NormalizedBox, PoseAction, PoseJoint } from './pose-comparison.ts';
 import { projectIntoGuide, type Observation } from './observation.ts';
 import { compareLimbs, type LimbFocus } from './pose-limbs.ts';
 import {
   classifyCrop,
+  confidentPoint,
   noseY,
-  shoulderY,
-  torsoCenterX,
-  torsoCenterY,
-  torsoLength,
   type CropKind,
   type Recipe,
 } from './recipe.ts';
@@ -58,14 +55,22 @@ export const DEFAULT_GUIDANCE_CONFIG: GuidanceConfig = {
   minLandmarkConfidence: 0.4,
 };
 
+/** segments 몸의 여러 부위 길이, torso 몸통 길이, box 사람 틀 높이, box-width 사람 틀 너비, box-cut 위아래가 다 잘릴 만큼 가까움. */
+export type ScaleBasis = 'segments' | 'torso' | 'box' | 'box-width' | 'box-cut' | 'unknown';
+
+/** 개발용 화면과 채점 결과에 적는 이름. */
+export const SCALE_BASIS_NAMES: Record<ScaleBasis, string> = {
+  segments: '몸 부위 길이', torso: '몸통 길이', box: '사람 틀 높이', 'box-width': '사람 틀 너비', 'box-cut': '위아래 잘림', unknown: '못 잼',
+};
+
 export type Measurement =
   | { status: 'no-person' }
   | {
     status: 'measured';
     /** 지금 사람 크기 ÷ 레퍼런스 사람 크기. 1보다 작으면 멀리서 찍고 있다는 뜻. */
     scaleRatio: number;
-    /** 크기를 무엇으로 쟀는지. 둘 다 전신이면 사람 틀 높이, 아니면 몸통 길이. */
-    scaleBasis: 'box' | 'torso';
+    /** 크기를 무엇으로 쟀는지. unknown이면 잴 자가 없어서 거리는 말하지 않는다(scaleRatio는 1). */
+    scaleBasis: ScaleBasis;
     /** 양수면 사람이 레퍼런스보다 오른쪽에 있다. */
     horizontalOffset: number;
     /** 양수면 사람이 레퍼런스보다 아래에 있다. */
@@ -92,27 +97,96 @@ function centerX(box: NormalizedBox): number {
   return box.x + box.width / 2;
 }
 
-type VerticalDifference = { offset: number; basis: 'torso' | 'shoulders' | 'nose' };
+type Landmarks = Observation['landmarks'];
 
-/** 레퍼런스와 지금 화면 양쪽에서 모두 잴 수 있는 기준을 골라 세로 위치 차이를 잰다. */
-function verticalDifference(
-  recipe: Recipe,
-  live: Observation['landmarks'],
-  confidence: number,
-): VerticalDifference | null {
-  const referenceTorso = torsoCenterY(recipe.landmarks, confidence);
-  const liveTorso = torsoCenterY(live, confidence);
-  if (referenceTorso != null && liveTorso != null) return { offset: liveTorso - referenceTorso, basis: 'torso' };
+/** 크기를 재는 자로 쓰는 부위. 양쪽 사진에서 모두 또렷한 것만 쓴다. */
+const RULERS: [PoseJoint, PoseJoint][] = [
+  ['leftShoulder', 'leftHip'], ['rightShoulder', 'rightHip'], ['leftShoulder', 'rightShoulder'], ['leftHip', 'rightHip'],
+  ['leftShoulder', 'leftElbow'], ['leftElbow', 'leftWrist'], ['rightShoulder', 'rightElbow'], ['rightElbow', 'rightWrist'],
+  ['leftHip', 'leftKnee'], ['leftKnee', 'leftAnkle'], ['rightHip', 'rightKnee'], ['rightKnee', 'rightAnkle'],
+];
+/** 자가 이보다 적으면 팔 하나만 굽혀도 크기가 틀어져서 쓰지 않는다. */
+const MIN_RULERS = 4;
+/** 레퍼런스에서 이보다 짧게 보이는 부위는 자로 쓰지 않는다(사진 높이의 2%). */
+const MIN_RULER_LENGTH = 0.02;
+const TORSO_JOINTS = ['leftShoulder', 'rightShoulder', 'leftHip', 'rightHip'] as const;
 
-  const referenceShoulders = shoulderY(recipe.landmarks, confidence);
-  const liveShoulders = shoulderY(live, confidence);
-  if (referenceShoulders != null && liveShoulders != null) {
-    return { offset: liveShoulders - referenceShoulders, basis: 'shoulders' };
+function average(values: number[]): number {
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+/** 가운데 값. 자세가 달라져 한두 부위가 짧거나 길게 보여도 끌려가지 않는다. */
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+/** 부위마다 "지금 길이 ÷ 레퍼런스 길이". */
+function lengthRatios(reference: Landmarks, live: Landmarks, rulers: [PoseJoint, PoseJoint][], aspect: number, confidence: number): number[] {
+  const length = (landmarks: Landmarks, from: PoseJoint, to: PoseJoint) => {
+    const a = landmarks[from], b = landmarks[to];
+    return confidentPoint(a, confidence) && confidentPoint(b, confidence) ? Math.hypot((a.x - b.x) * aspect, a.y - b.y) : null;
+  };
+  return rulers.flatMap(([from, to]) => {
+    const before = length(reference, from, to), now = length(live, from, to);
+    return before != null && now != null && before >= MIN_RULER_LENGTH ? [now / before] : [];
+  });
+}
+
+/**
+ * 지금 사람 크기 ÷ 레퍼런스 사람 크기. 믿을 만한 자부터 차례로 쓴다.
+ * 몸 부위 여러 개 → 몸통 → 사람 틀 높이 → 사람 틀 너비 → 못 잼.
+ * 사람 틀은 손에 든 물건이나 발밑 물건까지 들어가기도 해서 관절보다 덜 정확하다.
+ */
+function sizeDifference(recipe: Recipe, live: Landmarks, person: NormalizedBox, config: GuidanceConfig): { ratio: number; basis: ScaleBasis } {
+  const confidence = config.minLandmarkConfidence;
+  const all = lengthRatios(recipe.landmarks, live, RULERS, recipe.aspect, confidence);
+  if (all.length >= MIN_RULERS) return { ratio: median(all), basis: 'segments' };
+  const torso = lengthRatios(recipe.landmarks, live, RULERS.slice(0, 2), recipe.aspect, confidence);
+  if (torso.length > 0) return { ratio: average(torso), basis: 'torso' };
+
+  // 화면에 잘린 틀은 가까이 가도 더 커지지 않아서 자가 될 수 없다.
+  const now = cutSides(person), before = cutSides(recipe.subject);
+  if (!now.top && !now.bottom && !before.top && !before.bottom) {
+    return { ratio: person.height / recipe.subject.height, basis: 'box' };
   }
+  if (!now.left && !now.right && !before.left && !before.right) {
+    return { ratio: person.width / recipe.subject.width, basis: 'box-width' };
+  }
+  // 레퍼런스에는 위아래 여백이 있는데 지금은 양쪽이 다 잘렸으면 너무 가까운 것이다.
+  if (now.top && now.bottom && !before.top && !before.bottom) {
+    return { ratio: Math.max(person.height / recipe.subject.height, 1 + config.scaleTolerance * 1.5), basis: 'box-cut' };
+  }
+  return { ratio: 1, basis: 'unknown' };
+}
 
-  const liveNose = noseY(live, confidence);
-  if (recipe.noseY != null && liveNose != null) return { offset: liveNose - recipe.noseY, basis: 'nose' };
-  return null;
+const EDGE = 0.01;
+function cutSides(box: NormalizedBox) {
+  return { top: box.y <= EDGE, bottom: box.y + box.height >= 1 - EDGE, left: box.x <= EDGE, right: box.x + box.width >= 1 - EDGE };
+}
+
+/**
+ * 사람이 레퍼런스 자리에서 얼마나 옮겨져 있는지.
+ * 양쪽 사진에서 똑같이 보이는 어깨와 골반끼리만 견준다. 한쪽에서 관절 하나가 안 보인다고 가운데가 옮겨진 것처럼 재지 않기 위해서다.
+ * 어깨도 골반도 안 보이면 가로는 사람 틀 가운데, 세로는 코(없으면 사람 틀 윗변)로 잰다.
+ */
+function positionDifference(recipe: Recipe, live: Landmarks, person: NormalizedBox, confidence: number) {
+  const shifts = TORSO_JOINTS.flatMap((name) => {
+    const before = recipe.landmarks[name], now = live[name];
+    return confidentPoint(before, confidence) && confidentPoint(now, confidence) ? [{ name, x: now.x - before.x, y: now.y - before.y }] : [];
+  });
+  if (shifts.length > 0) {
+    return {
+      x: average(shifts.map((shift) => shift.x)), y: average(shifts.map((shift) => shift.y)),
+      verticalBasis: shifts.some((shift) => shift.name.endsWith('Hip')) ? 'torso' as const : 'shoulders' as const,
+    };
+  }
+  const x = centerX(person) - centerX(recipe.subject);
+  const nose = noseY(live, confidence);
+  return recipe.noseY != null && nose != null
+    ? { x, y: nose - recipe.noseY, verticalBasis: 'nose' as const }
+    : { x, y: person.y - recipe.subject.y, verticalBasis: 'box' as const };
 }
 
 /** 레시피와 지금 화면의 차이를 항목별로 잰다. AI가 아니라 단순 계산이다. */
@@ -127,25 +201,8 @@ export function measure(
   const confidence = config.minLandmarkConfidence;
   const liveCrop = classifyCrop(live.landmarks, confidence);
 
-  // 크기: 둘 다 발목까지 보이면 사람 틀 높이로, 한쪽이라도 잘려 있으면 몸통 길이로 잰다.
-  // 잘린 사진끼리는 틀 높이가 비슷해 보여도 실제 거리는 다를 수 있기 때문이다.
-  const liveTorso = torsoLength(live.landmarks, recipe.aspect, confidence);
-  const bothFullBody = recipe.crop === 'full-body' && liveCrop === 'full-body';
-  const useTorso = !bothFullBody && recipe.torsoLength != null && liveTorso != null;
-  const scaleRatio = useTorso
-    ? liveTorso! / recipe.torsoLength!
-    : live.person.height / recipe.subject.height;
-
-  // 가로 위치: 몸통 가운데끼리 비교한다. 팔을 뻗어도 흔들리지 않는다. 못 재면 사람 틀 가운데.
-  const liveCenter = torsoCenterX(live.landmarks, confidence);
-  const horizontalOffset = recipe.torsoCenterX != null && liveCenter != null
-    ? liveCenter - recipe.torsoCenterX
-    : centerX(live.person) - centerX(recipe.subject);
-
-  // 세로 위치: 몸통 가운데끼리 비교한다. 관절 네 개의 평균이라 덜 떨리고, 고개를 숙여도 흔들리지 않는다.
-  // 골반이 안 보이면 어깨 높이, 어깨도 안 보이면 코, 그것도 없으면 사람 틀 윗변으로 잰다.
-  const vertical = verticalDifference(recipe, live.landmarks, confidence)
-    ?? { offset: live.person.y - recipe.subject.y, basis: 'box' as const };
+  const size = sizeDifference(recipe, live.landmarks, live.person, config);
+  const position = positionDifference(recipe, live.landmarks, live.person, confidence);
 
   const rollOffset = typeof live.rollDegrees === 'number' ? live.rollDegrees - recipe.rollDegrees : null;
 
@@ -157,11 +214,11 @@ export function measure(
 
   return {
     status: 'measured',
-    scaleRatio,
-    scaleBasis: useTorso ? 'torso' : 'box',
-    horizontalOffset,
-    verticalOffset: vertical.offset,
-    verticalBasis: vertical.basis,
+    scaleRatio: size.ratio,
+    scaleBasis: size.basis,
+    horizontalOffset: position.x,
+    verticalOffset: position.y,
+    verticalBasis: position.verticalBasis,
     rollOffset,
     poseScore,
     poseFocus,
