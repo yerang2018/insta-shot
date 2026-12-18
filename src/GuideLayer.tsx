@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { fitGuideFrame } from './domain/observation';
 import type { Recipe } from './domain/recipe';
+import type { ScreenRotation } from './domain/tilt';
 
 export type LimbLine = [{ x: number; y: number }, { x: number; y: number }];
 
@@ -13,12 +14,12 @@ const YELLOW = '#FFD60A';
  * 폰을 가로로 들면 rotation만큼 돌려 그려서 글자와 틀이 항상 똑바로 보인다.
  */
 export default function GuideLayer({ width, height, frameAspect, rotation, recipe, phrase, ready, rollDegrees, showLevel, limb, debug }: {
-  width: number; height: number; frameAspect: number; rotation: 0 | 90 | -90; recipe: Recipe | null;
+  width: number; height: number; frameAspect: number; rotation: ScreenRotation; recipe: Recipe | null;
   phrase: string | null; ready: boolean; rollDegrees: number | null; showLevel: boolean;
   /** 포즈 안내가 가리키는 팔다리(카메라 장면 좌표). */
   limb: LimbLine | null; debug: string | null;
 }) {
-  const turned = rotation !== 0;
+  const turned = rotation === 90 || rotation === -90;
   const w = turned ? height : width, h = turned ? width : height;
   // 카메라 장면은 화면을 꽉 채우고 남는 쪽은 잘린다. 그 기준으로 좌표를 옮긴다.
   const frameW = Math.max(w, h * frameAspect), frameH = frameW / frameAspect;

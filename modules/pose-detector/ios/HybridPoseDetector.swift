@@ -9,6 +9,8 @@ import VisionCamera
 final class HybridPoseDetector: HybridPoseDetectorSpec {
   private let timestampLock = NSLock()
   private var lastProcessedTimestamp = -Double.infinity
+  /// 직전 장면의 주인공 자리. 장면이 1초 넘게 끊기면 새로 고른다.
+  private var lastPerson: CGRect?
 
   func detectPose(frame: any HybridFrameSpec) throws -> [Double] {
     guard let nativeFrame = frame as? NativeFrame,
@@ -21,8 +23,10 @@ final class HybridPoseDetector: HybridPoseDetectorSpec {
     timestampLock.lock()
     let shouldProcess = frame.timestamp - lastProcessedTimestamp >= 0.095
     if shouldProcess {
+      if frame.timestamp - lastProcessedTimestamp > 1 { lastPerson = nil }
       lastProcessedTimestamp = frame.timestamp
     }
+    let previous = lastPerson
     timestampLock.unlock()
     guard shouldProcess else {
       return []
@@ -31,8 +35,16 @@ final class HybridPoseDetector: HybridPoseDetectorSpec {
     let orientation = imageOrientation(for: frame.orientation)
     let isSideways = orientation == .left || orientation == .right
     let aspect = isSideways ? frame.height / frame.width : frame.width / frame.height
-    let handler = VNImageRequestHandler(cmSampleBuffer: sampleBuffer, orientation: orientation, options: [:])
-    return try PoseReader.read(handler: handler, frameAspect: aspect, segmentation: .balanced).values
+    // 1초에 10번씩 도는 일이라, 임시로 쓴 메모리를 장면마다 바로 돌려준다.
+    let reading = try autoreleasepool {
+      let handler = VNImageRequestHandler(cmSampleBuffer: sampleBuffer, orientation: orientation, options: [:])
+      return try PoseReader.read(handler: handler, frameAspect: aspect, segmentation: .balanced, previous: previous)
+    }
+    timestampLock.lock()
+    // 한두 장면 놓친 정도로는 주인공을 잊지 않는다.
+    if let person = reading.person { lastPerson = person }
+    timestampLock.unlock()
+    return reading.values
   }
 
   func readPhoto(path: String) throws -> Promise<[Double]> {

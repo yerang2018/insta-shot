@@ -37,6 +37,9 @@ export type SessionTiming = {
 const FOCUS_KEEP_DEGREES = 15;
 const FOCUS_NAME_DEGREES = 20;
 
+/** 장면이 이만큼 끊기면 같은 촬영이 이어진다고 보지 않는다. */
+const FRAME_GAP_MS = 1500;
+
 export const DEFAULT_SESSION_TIMING: SessionTiming = {
   smoothingMs: 250,
   switchDelayMs: 350,
@@ -155,15 +158,17 @@ export function createGuidanceSession(
     const blendOptional = (before: number | null, after: number | null) => (
       after == null ? null : before == null ? after : blend(before, after)
     );
-    const samePosition = previous.positionBasis === raw.positionBasis;
     return {
       status: 'measured',
-      scaleRatio: blend(previous.scaleRatio, raw.scaleRatio),
-      scaleCues: raw.scaleCues,
-      // 위치를 재는 기준점이 바뀌면(머리와 어깨 ↔ 어깨 ↔ 사람 틀) 이전 값과 섞지 않는다.
-      horizontalOffset: samePosition ? blend(previous.horizontalOffset, raw.horizontalOffset) : raw.horizontalOffset,
-      verticalOffset: samePosition ? blend(previous.verticalOffset, raw.verticalOffset) : raw.verticalOffset,
-      positionBasis: raw.positionBasis,
+      // 크기를 재는 기준이 바뀌면(사람 틀 ↔ 몸통) 이전 값과 섞지 않는다.
+      scaleRatio: previous.scaleBasis === raw.scaleBasis ? blend(previous.scaleRatio, raw.scaleRatio) : raw.scaleRatio,
+      scaleBasis: raw.scaleBasis,
+      horizontalOffset: blend(previous.horizontalOffset, raw.horizontalOffset),
+      // 세로 위치도 재는 기준이 바뀌면(몸통 ↔ 어깨 ↔ 코) 이전 값과 섞지 않는다.
+      verticalOffset: previous.verticalBasis === raw.verticalBasis
+        ? blend(previous.verticalOffset, raw.verticalOffset)
+        : raw.verticalOffset,
+      verticalBasis: raw.verticalBasis,
       rollOffset: blendOptional(previous.rollOffset, raw.rollOffset),
       poseScore: blendOptional(previous.poseScore, raw.poseScore),
       poseFocus: raw.poseFocus,
@@ -173,6 +178,8 @@ export function createGuidanceSession(
   }
 
   function update(observation: Observation, nowMs: number): GuidanceOutput {
+    // 앱을 내렸다가 돌아온 경우처럼 장면이 한동안 끊겼으면, 옛 초록불을 이어 가지 않고 처음부터 다시 본다.
+    if (lastUpdateMs != null && nowMs - lastUpdateMs > FRAME_GAP_MS) reset();
     const raw = measure(recipe, observation, config);
 
     if (raw.status === 'no-person') {
