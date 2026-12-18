@@ -10,7 +10,8 @@ import {
   type Strength,
 } from './guidance.ts';
 import type { Observation } from './observation.ts';
-import { phraseFor } from './phrases.ts';
+import { phraseFor, phraseForGuidance } from './phrases.ts';
+import type { LimbFocus } from './pose-limbs.ts';
 import type { Recipe } from './recipe.ts';
 
 /**
@@ -28,6 +29,14 @@ export type SessionTiming = {
   lostGraceMs: number;
 };
 
+/**
+ * 포즈 안내에서 부위 이름을 바꾸는 기준(도).
+ * 말하고 있던 부위는 차이가 KEEP 아래로 줄어야 "고쳐졌다"로 보고,
+ * 새 부위는 차이가 NAME 이상일 때만 말한다. 둘 사이에 틈을 둬서 부위 이름이 왔다 갔다 하지 않게 한다.
+ */
+const FOCUS_KEEP_DEGREES = 15;
+const FOCUS_NAME_DEGREES = 20;
+
 export const DEFAULT_SESSION_TIMING: SessionTiming = {
   smoothingMs: 250,
   switchDelayMs: 350,
@@ -40,6 +49,11 @@ export type GuidanceOutput = {
   strength: Strength;
   /** 화면에 띄울 한 줄. */
   phrase: string;
+  /**
+   * 포즈 안내가 가리키는 부위. 화면에서 그 팔다리를 다른 색으로 그릴 때 쓴다.
+   * 포즈 안내가 아니거나 어느 부위인지 말할 수 없으면 null.
+   */
+  poseFocus: LimbFocus | null;
   /** 초록불. true면 찍어도 좋다. */
   ready: boolean;
   /** 일치도(0~100). 사람이 안 보이면 null. */
@@ -69,6 +83,9 @@ export function createGuidanceSession(
   let displayedSinceMs = 0;
   let candidate: InstructionId | null = null;
   let candidateSinceMs = 0;
+  let focus: LimbFocus | null = null;
+  let focusCandidate: string | null = null;
+  let focusCandidateSinceMs = 0;
   let lastOutput: GuidanceOutput | null = null;
 
   function reset() {
@@ -79,7 +96,54 @@ export function createGuidanceSession(
     displayedSinceMs = 0;
     candidate = null;
     candidateSinceMs = 0;
+    focus = null;
+    focusCandidate = null;
+    focusCandidateSinceMs = 0;
     lastOutput = null;
+  }
+
+  const focusKey = (item: LimbFocus) => `${item.limb}|${item.adjustment}|${item.screenSide ?? ''}`;
+
+  /**
+   * 포즈 안내 중에 어느 부위를 말할지 정한다.
+   * 가장 많이 다른 부위는 장면마다 바뀔 수 있어서, 말하던 부위가 고쳐질 때까지는 그 부위를 계속 말한다.
+   */
+  function updateFocus(measured: Measured, nowMs: number): void {
+    if (displayed?.instruction !== 'adjust-pose') {
+      focus = null;
+      focusCandidate = null;
+      return;
+    }
+    const current = focus;
+    const same = current == null ? undefined : measured.poseLimbs.find((item) => item.limb === current.limb);
+    const worst = measured.poseFocus;
+    const wanted = same != null && same.differenceDegrees >= FOCUS_KEEP_DEGREES
+      ? same
+      : worst != null && worst.differenceDegrees >= FOCUS_NAME_DEGREES ? worst : null;
+
+    // 말할 만한 부위가 없으면 하던 말을 그대로 둔다. 곧 포즈 안내 자체가 꺼진다.
+    if (wanted == null) {
+      focusCandidate = null;
+      return;
+    }
+    if (current == null) {
+      focus = wanted;
+      focusCandidate = null;
+      return;
+    }
+    if (focusKey(wanted) === focusKey(current)) {
+      focus = wanted;
+      focusCandidate = null;
+      return;
+    }
+    if (focusCandidate !== focusKey(wanted)) {
+      focusCandidate = focusKey(wanted);
+      focusCandidateSinceMs = nowMs;
+    }
+    if (nowMs - focusCandidateSinceMs >= timing.switchDelayMs) {
+      focus = wanted;
+      focusCandidate = null;
+    }
   }
 
   function smooth(raw: Measured, nowMs: number): Measured {
@@ -97,10 +161,15 @@ export function createGuidanceSession(
       scaleRatio: previous.scaleBasis === raw.scaleBasis ? blend(previous.scaleRatio, raw.scaleRatio) : raw.scaleRatio,
       scaleBasis: raw.scaleBasis,
       horizontalOffset: blend(previous.horizontalOffset, raw.horizontalOffset),
-      verticalOffset: blend(previous.verticalOffset, raw.verticalOffset),
+      // 세로 위치도 재는 기준이 바뀌면(몸통 ↔ 어깨 ↔ 코) 이전 값과 섞지 않는다.
+      verticalOffset: previous.verticalBasis === raw.verticalBasis
+        ? blend(previous.verticalOffset, raw.verticalOffset)
+        : raw.verticalOffset,
+      verticalBasis: raw.verticalBasis,
       rollOffset: blendOptional(previous.rollOffset, raw.rollOffset),
       poseScore: blendOptional(previous.poseScore, raw.poseScore),
       poseFocus: raw.poseFocus,
+      poseLimbs: raw.poseLimbs,
       crop: raw.crop,
     };
   }
@@ -115,10 +184,13 @@ export function createGuidanceSession(
       displayed = { instruction: 'no-person', strength: 'small' };
       smoothed = null;
       candidate = null;
+      focus = null;
+      focusCandidate = null;
       lastUpdateMs = nowMs;
       lastOutput = {
         ...displayed,
         phrase: phraseFor('no-person'),
+        poseFocus: null,
         ready: false,
         matchPercent: null,
         measurement: raw,
@@ -152,9 +224,12 @@ export function createGuidanceSession(
       }
     }
 
+    updateFocus(smoothed, nowMs);
+
     lastOutput = {
       ...displayed,
-      phrase: phraseFor(displayed.instruction, displayed.strength),
+      phrase: phraseForGuidance(displayed.instruction, displayed.strength, focus),
+      poseFocus: focus,
       ready: displayed.instruction === 'hold' && nowMs - displayedSinceMs >= timing.readyDelayMs,
       matchPercent: matchPercent(smoothed, config),
       measurement: smoothed,

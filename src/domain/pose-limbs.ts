@@ -25,13 +25,29 @@ export type LimbName = keyof typeof SEGMENTS | 'torso' | 'head';
 
 export const LIMB_NAMES: LimbName[] = [...(Object.keys(SEGMENTS) as (keyof typeof SEGMENTS)[]), 'torso', 'head'];
 
+/**
+ * 레퍼런스처럼 되려면 그 부위를 어떻게 해야 하는지.
+ * raise/lower: 팔이나 손을 올리거나 내린다.
+ * lean-left/lean-right: 몸이나 고개를 화면 왼쪽이나 오른쪽으로 기울인다.
+ * match: 위아래로 말하기 애매한 차이(다리 모양, 팔을 옆으로 뻗은 정도 등). "레퍼런스처럼"이라고만 말한다.
+ */
+export type LimbAdjustment = 'raise' | 'lower' | 'lean-left' | 'lean-right' | 'match';
+
+export type ScreenSide = 'left' | 'right';
+
 export type LimbFocus = {
-  /** 가장 많이 다른 부위. */
+  /** 어느 부위인지. */
   limb: LimbName;
   /** 그 부위가 몇 도나 다른지(0~180). */
   differenceDegrees: number;
-  /** 레퍼런스처럼 되려면 그 부위를 올려야 하는지 내려야 하는지. */
-  adjustment: 'raise' | 'lower';
+  /** 레퍼런스처럼 되려면 그 부위를 어떻게 해야 하는지. */
+  adjustment: LimbAdjustment;
+  /**
+   * 지금 화면에서 그 팔다리가 사람의 왼쪽에 보이는지 오른쪽에 보이는지.
+   * 찍는 사람은 화면을 보고 말하므로 "찍히는 사람의 왼팔"이 아니라 "화면 왼쪽 팔"로 알려 준다.
+   * 몸통과 고개, 또는 옆모습이라 가릴 수 없을 때는 null.
+   */
+  screenSide: ScreenSide | null;
 };
 
 export type LimbComparison =
@@ -42,7 +58,10 @@ export type LimbComparison =
     score: number;
     comparedLimbs: number;
     meanDegrees: number;
+    /** 가장 많이 다른 부위. */
     worst: LimbFocus;
+    /** 비교한 모든 부위. 안내 중인 부위가 아직 덜 맞았는지 확인할 때 쓴다. */
+    limbs: LimbFocus[];
   };
 
 const MIN_COMPARABLE_LIMBS = 3;
@@ -53,6 +72,19 @@ const MIN_COMPARABLE_LIMBS = 3;
 const MIN_SEGMENT_LENGTH = 0.02;
 /** 이 각도 이상 다르면 "완전히 다르다"로 치고 더 깎지 않는다. */
 const FULL_MISMATCH_DEGREES = 90;
+/**
+ * 팔의 위아래 차이가 이보다 작으면(방향의 세로 성분, 0~2) "올려요/내려요"라고 말하지 않는다.
+ * 위아래는 비슷한데 옆으로만 다른 팔에 "올려요"라고 하면 틀린 안내가 되기 때문이다.
+ */
+const CLEAR_LIFT = 0.25;
+/** 양쪽 어깨(또는 골반)의 가로 간격이 이보다 좁으면 옆모습으로 보고 왼쪽 오른쪽을 말하지 않는다. */
+const MIN_SIDE_GAP = 0.01;
+
+/** 왼쪽 오른쪽을 가릴 때 견줄 관절. 앞에 있는 것부터 쓴다. 팔은 어깨, 다리는 골반이 가장 덜 움직인다. */
+const SIDE_ANCHORS = {
+  arm: [['leftShoulder', 'rightShoulder'], ['leftElbow', 'rightElbow'], ['leftWrist', 'rightWrist']],
+  leg: [['leftHip', 'rightHip'], ['leftKnee', 'rightKnee'], ['leftAnkle', 'rightAnkle']],
+} as const satisfies Record<string, readonly (readonly [PoseJoint, PoseJoint])[]>;
 
 type Vector = { x: number; y: number };
 
@@ -102,6 +134,41 @@ function upward(angleDegrees: number): number {
   return -Math.sin((angleDegrees * Math.PI) / 180);
 }
 
+/** 화면에서 오른쪽을 향할수록 큰 값(-1~1). */
+function rightward(angleDegrees: number): number {
+  return Math.cos((angleDegrees * Math.PI) / 180);
+}
+
+function isArm(limb: LimbName): boolean {
+  return limb.endsWith('UpperArm') || limb.endsWith('Forearm');
+}
+
+function adjustmentFor(limb: LimbName, referenceAngle: number, currentAngle: number): LimbAdjustment {
+  if (limb === 'torso' || limb === 'head') {
+    return rightward(referenceAngle) > rightward(currentAngle) ? 'lean-right' : 'lean-left';
+  }
+  // 다리는 "올려요/내려요"로 말하면 어색한 경우가 많아서(벌린 정도, 꼰 다리, 굽힌 무릎) 모양만 맞추라고 한다.
+  if (!isArm(limb)) return 'match';
+  const lift = upward(referenceAngle) - upward(currentAngle);
+  if (Math.abs(lift) < CLEAR_LIFT) return 'match';
+  return lift > 0 ? 'raise' : 'lower';
+}
+
+/** 지금 화면에서 그 팔다리가 사람의 어느 쪽에 보이는지. 관절 이름표(왼쪽/오른쪽)가 아니라 실제 위치로 정한다. */
+function screenSideOf(current: Landmarks, limb: LimbName, minConfidence: number): ScreenSide | null {
+  if (limb === 'torso' || limb === 'head') return null;
+  const ownIsLeft = limb.startsWith('left');
+  for (const [left, right] of SIDE_ANCHORS[isArm(limb) ? 'arm' : 'leg']) {
+    const leftPoint = current[left];
+    const rightPoint = current[right];
+    if (!confidentPoint(leftPoint, minConfidence) || !confidentPoint(rightPoint, minConfidence)) continue;
+    const gap = ownIsLeft ? leftPoint.x - rightPoint.x : rightPoint.x - leftPoint.x;
+    if (Math.abs(gap) < MIN_SIDE_GAP) return null;
+    return gap < 0 ? 'left' : 'right';
+  }
+  return null;
+}
+
 export function compareLimbs(
   reference: Landmarks,
   current: Landmarks,
@@ -119,7 +186,8 @@ export function compareLimbs(
     differences.push({
       limb,
       differenceDegrees: angleBetween(referenceAngle, currentAngle),
-      adjustment: upward(referenceAngle) > upward(currentAngle) ? 'raise' : 'lower',
+      adjustment: adjustmentFor(limb, referenceAngle, currentAngle),
+      screenSide: screenSideOf(current, limb, minConfidence),
     });
   }
 
@@ -138,5 +206,6 @@ export function compareLimbs(
     comparedLimbs: differences.length,
     meanDegrees,
     worst,
+    limbs: differences,
   };
 }

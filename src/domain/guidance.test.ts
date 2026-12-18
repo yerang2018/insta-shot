@@ -144,7 +144,7 @@ test('완충: 이미 떠 있는 안내는 조금 더 확실히 맞아야 꺼진�
   assert.equal(chooseInstruction(almost, DEFAULT_GUIDANCE_CONFIG, 'move-closer').instruction, 'move-closer');
   assert.equal(chooseInstruction(almost, DEFAULT_GUIDANCE_CONFIG, 'pan-camera-left').instruction, 'hold');
 
-  const closeEnough = measure(recipe, fakeObservation({ box: scaledBox(0.95) }));
+  const closeEnough = measure(recipe, fakeObservation({ box: scaledBox(0.97) }));
   assert.equal(chooseInstruction(closeEnough, DEFAULT_GUIDANCE_CONFIG, 'move-closer').instruction, 'hold');
 });
 

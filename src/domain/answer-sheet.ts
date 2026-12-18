@@ -6,7 +6,7 @@ import {
   type Measurement,
 } from './guidance.ts';
 import { isUsableAspect, type Observation } from './observation.ts';
-import { phraseFor } from './phrases.ts';
+import { phraseFor, phraseForGuidance } from './phrases.ts';
 import { POSE_JOINTS, type NormalizedPoint, type PoseJoint } from './pose-comparison.ts';
 import { buildRecipe } from './recipe.ts';
 
@@ -189,7 +189,8 @@ function gradeShot(
 
   const evaluation = evaluateOnce(built.recipe, shot.observation, config);
   const got = evaluation.instruction;
-  const said = `"${phraseFor(got, evaluation.strength)}"`;
+  const focus = evaluation.measurement.status === 'measured' ? evaluation.measurement.poseFocus : null;
+  const said = `"${phraseForGuidance(got, evaluation.strength, focus)}"`;
   const detail = describeMeasurement(evaluation.measurement, config);
   const result = (verdict: Verdict, note: string): ShotResult => ({
     caseName, file: shot.file, verdict, note, got, matchPercent: evaluation.matchPercent, measurement: evaluation.measurement,

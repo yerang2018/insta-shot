@@ -94,6 +94,25 @@ export function torsoCenterX(landmarks: Landmarks, minConfidence = MIN_LANDMARK_
   return average([average(shoulders)!, average(hips)!]);
 }
 
+/** 어깨 높이(보이는 어깨의 평균 세로 위치). */
+export function shoulderY(landmarks: Landmarks, minConfidence = MIN_LANDMARK_CONFIDENCE): number | null {
+  const heights = (['leftShoulder', 'rightShoulder'] as PoseJoint[]).flatMap((name) => {
+    const point = landmarks[name];
+    return confidentPoint(point, minConfidence) ? [point.y] : [];
+  });
+  return average(heights);
+}
+
+/** 몸통 가운데의 세로 위치(어깨 높이와 골반 높이의 가운데). 관절 네 개의 평균이라 코 하나보다 덜 떨린다. */
+export function torsoCenterY(landmarks: Landmarks, minConfidence = MIN_LANDMARK_CONFIDENCE): number | null {
+  const shoulders = shoulderY(landmarks, minConfidence);
+  const hips = average((['leftHip', 'rightHip'] as PoseJoint[]).flatMap((name) => {
+    const point = landmarks[name];
+    return confidentPoint(point, minConfidence) ? [point.y] : [];
+  }));
+  return shoulders == null || hips == null ? null : (shoulders + hips) / 2;
+}
+
 export function noseY(landmarks: Landmarks, minConfidence = MIN_LANDMARK_CONFIDENCE): number | null {
   const nose = landmarks.nose;
   return confidentPoint(nose, minConfidence) ? nose.y : null;

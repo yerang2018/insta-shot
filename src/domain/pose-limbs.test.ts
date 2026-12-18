@@ -98,3 +98,102 @@ test('한쪽이 잘려 있어도 양쪽 모두에 보이는 부위끼리만 비�
   assert.equal(result.comparedLimbs, 8);
   assert.equal(result.score, 100);
 });
+
+/** 왼쪽과 오른쪽 이름표를 맞바꾼다. 카메라를 마주 본 사람은 자기 왼팔이 화면 오른쪽에 보인다. */
+function facingCamera(pose: typeof STANDING): typeof STANDING {
+  const swapped = { ...pose };
+  for (const part of ['Shoulder', 'Elbow', 'Wrist', 'Hip', 'Knee', 'Ankle'] as const) {
+    swapped[`left${part}`] = pose[`right${part}`];
+    swapped[`right${part}`] = pose[`left${part}`];
+  }
+  return swapped;
+}
+
+test('어느 쪽 팔인지는 관절 이름표가 아니라 화면에 보이는 자리로 알려 준다', () => {
+  const screenLeftArmUp = { ...STANDING, leftElbow: ARMS_UP.leftElbow, leftWrist: ARMS_UP.leftWrist };
+
+  // 뒷모습처럼 이름표의 왼쪽이 화면 왼쪽에 있는 경우.
+  const fromBehind = compareLimbs(standing.landmarks, fakeObservation({ box: BOX, pose: screenLeftArmUp }).landmarks, 0.8);
+  assert.equal(fromBehind.status, 'compared');
+  if (fromBehind.status !== 'compared') return;
+  assert.match(fromBehind.worst.limb, /^left/);
+  assert.equal(fromBehind.worst.screenSide, 'left');
+
+  // 카메라를 마주 본 경우. 같은 화면 왼쪽 팔이지만 이름표는 오른팔이다.
+  const reference = fakeObservation({ box: BOX, pose: facingCamera(STANDING) });
+  const facing = compareLimbs(
+    reference.landmarks,
+    fakeObservation({ box: BOX, pose: facingCamera(screenLeftArmUp) }).landmarks,
+    0.8,
+  );
+  assert.equal(facing.status, 'compared');
+  if (facing.status !== 'compared') return;
+  assert.match(facing.worst.limb, /^right/);
+  assert.equal(facing.worst.screenSide, 'left');
+});
+
+test('옆모습이라 왼쪽 오른쪽을 가릴 수 없으면 쪽을 말하지 않는다', () => {
+  const profile = {
+    ...STANDING,
+    leftShoulder: { x: 0.5, y: 0.2 },
+    rightShoulder: { x: 0.505, y: 0.2 },
+    leftElbow: ARMS_UP.leftElbow,
+    leftWrist: ARMS_UP.leftWrist,
+  };
+  const reference = fakeObservation({ box: BOX, pose: { ...profile, leftElbow: STANDING.leftElbow, leftWrist: STANDING.leftWrist } });
+  const result = compareLimbs(reference.landmarks, fakeObservation({ box: BOX, pose: profile }).landmarks, 0.8);
+  assert.equal(result.status, 'compared');
+  if (result.status !== 'compared') return;
+  assert.match(result.worst.limb, /^left/);
+  assert.equal(result.worst.screenSide, null);
+});
+
+test('위아래는 비슷하고 옆으로만 다른 팔에는 올리라거나 내리라고 하지 않는다', () => {
+  // 레퍼런스는 팔을 화면 왼쪽으로 쭉 뻗었고, 지금은 같은 높이에서 몸 안쪽(화면 오른쪽)으로 뻗었다.
+  const armOut = { ...STANDING, leftElbow: { x: 0.12, y: 0.2 }, leftWrist: { x: -0.05, y: 0.2 } };
+  const armAcross = { ...STANDING, leftElbow: { x: 0.45, y: 0.2 }, leftWrist: { x: 0.6, y: 0.2 } };
+  const wide = { x: 0.3, y: 0.1, width: 0.4, height: 0.8 };
+  const result = compareLimbs(
+    fakeObservation({ box: wide, pose: armOut }).landmarks,
+    fakeObservation({ box: wide, pose: armAcross }).landmarks,
+    0.8,
+  );
+  assert.equal(result.status, 'compared');
+  if (result.status !== 'compared') return;
+  assert.match(result.worst.limb, /^left(UpperArm|Forearm)$/);
+  assert.equal(result.worst.adjustment, 'match');
+});
+
+test('다리는 올리라거나 내리라고 하지 않고 모양만 맞추라고 한다', () => {
+  const kneeBent = { ...STANDING, leftKnee: { x: 0.25, y: 0.7 }, leftAnkle: { x: 0.36, y: 0.9 } };
+  const result = compareLimbs(standing.landmarks, fakeObservation({ box: BOX, pose: kneeBent }).landmarks, 0.8);
+  assert.equal(result.status, 'compared');
+  if (result.status !== 'compared') return;
+  assert.match(result.worst.limb, /^left(Thigh|Shin)$/);
+  assert.equal(result.worst.adjustment, 'match');
+  assert.equal(result.worst.screenSide, 'left');
+});
+
+test('몸이 기운 방향은 화면 기준 왼쪽 오른쪽으로 알려 준다', () => {
+  // 어깨와 머리만 화면 오른쪽으로 옮겨서 몸통이 오른쪽으로 기운 사람을 만든다.
+  const lean = (shift: number) => {
+    const pose = { ...STANDING };
+    for (const joint of ['nose', 'leftShoulder', 'rightShoulder', 'leftElbow', 'rightElbow', 'leftWrist', 'rightWrist'] as const) {
+      pose[joint] = { x: STANDING[joint].x + shift, y: STANDING[joint].y };
+    }
+    return fakeObservation({ box: BOX, pose }).landmarks;
+  };
+  const leaningRight = compareLimbs(lean(0.25), standing.landmarks, 0.8);
+  assert.equal(leaningRight.status, 'compared');
+  if (leaningRight.status !== 'compared') return;
+  const torso = leaningRight.limbs.find((item) => item.limb === 'torso');
+  assert.ok(torso);
+  // 레퍼런스가 오른쪽으로 기울었고 지금은 꼿꼿하다 → 화면 오른쪽으로 더 기울여야 한다.
+  assert.equal(torso.adjustment, 'lean-right');
+  assert.equal(torso.screenSide, null);
+
+  const leaningLeft = compareLimbs(lean(-0.25), standing.landmarks, 0.8);
+  assert.equal(leaningLeft.status, 'compared');
+  if (leaningLeft.status !== 'compared') return;
+  assert.equal(leaningLeft.limbs.find((item) => item.limb === 'torso')?.adjustment, 'lean-left');
+});
