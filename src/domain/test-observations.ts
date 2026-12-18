@@ -94,3 +94,57 @@ export function placeInFrame(observation: Observation, frameAspect: number): Obs
   if (observation.rollDegrees != null) moved.rollDegrees = observation.rollDegrees;
   return moved;
 }
+
+/** 매번 같은 순서로 나오는 가짜 난수(0 이상 1 미만). 시험 결과가 돌릴 때마다 달라지지 않게 한다. */
+export function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let mixed = state;
+    mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 종 모양으로 퍼진 난수(평균 0, 퍼짐 1). 실제 눈의 떨림이 이런 모양이다. */
+function bell(random: () => number): number {
+  const u = Math.max(random(), 1e-12);
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * random());
+}
+
+export type Shake = {
+  /** 관절 점 하나하나가 떨리는 정도(화면 대비 비율). 0.006이면 화면의 0.6%. */
+  joints: number;
+  /** 사람 틀이 떨리는 정도. */
+  box: number;
+  /** 폰을 든 손이 천천히 흔들리는 폭. 사람 전체가 함께 움직인다. */
+  hand: number;
+};
+
+/** 실제 눈처럼 관측값을 떨리게 만든다. nowMs에 따라 손 흔들림이 천천히 바뀐다. */
+export function shaken(observation: Observation, shake: Shake, random: () => number, nowMs: number): Observation {
+  if (!observation.person) return observation;
+  const swayX = shake.hand * Math.sin((nowMs / 1000) * Math.PI);
+  const swayY = shake.hand * Math.cos((nowMs / 1300) * Math.PI);
+  const landmarks: Observation['landmarks'] = {};
+  for (const joint of ALL_JOINTS) {
+    const point = observation.landmarks[joint];
+    if (!point) continue;
+    landmarks[joint] = {
+      x: point.x + swayX + bell(random) * shake.joints,
+      y: point.y + swayY + bell(random) * shake.joints,
+      confidence: point.confidence,
+    };
+  }
+  return {
+    ...observation,
+    person: {
+      x: observation.person.x + swayX + bell(random) * shake.box,
+      y: observation.person.y + swayY + bell(random) * shake.box,
+      width: observation.person.width + bell(random) * shake.box,
+      height: observation.person.height + bell(random) * shake.box,
+    },
+    landmarks,
+  };
+}

@@ -161,7 +161,11 @@ export function createGuidanceSession(
       scaleRatio: previous.scaleBasis === raw.scaleBasis ? blend(previous.scaleRatio, raw.scaleRatio) : raw.scaleRatio,
       scaleBasis: raw.scaleBasis,
       horizontalOffset: blend(previous.horizontalOffset, raw.horizontalOffset),
-      verticalOffset: blend(previous.verticalOffset, raw.verticalOffset),
+      // 세로 위치도 재는 기준이 바뀌면(몸통 ↔ 어깨 ↔ 코) 이전 값과 섞지 않는다.
+      verticalOffset: previous.verticalBasis === raw.verticalBasis
+        ? blend(previous.verticalOffset, raw.verticalOffset)
+        : raw.verticalOffset,
+      verticalBasis: raw.verticalBasis,
       rollOffset: blendOptional(previous.rollOffset, raw.rollOffset),
       poseScore: blendOptional(previous.poseScore, raw.poseScore),
       poseFocus: raw.poseFocus,

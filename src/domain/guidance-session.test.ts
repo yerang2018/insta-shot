@@ -114,7 +114,7 @@ test('완충: 앞으로 가라는 안내는 충분히 가까워져야 꺼진다'
   const session = createGuidanceSession(recipe);
   feed(session, fakeObservation({ box: scaledBox(0.8) }), 0, 1000);
 
-  // 합격선(10%) 안쪽인 8% 차이까지 왔지만, 떠 있던 안내는 7% 안으로 들어와야 꺼진다.
+  // 합격선(10%) 안쪽인 8% 차이까지 왔지만, 떠 있던 안내는 5% 안으로 들어와야 꺼진다.
   const almost = feed(session, fakeObservation({ box: scaledBox(0.92) }), 1100, 3000);
   assert.equal(almost.at(-1)!.instruction, 'move-closer');
 
