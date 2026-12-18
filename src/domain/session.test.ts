@@ -61,3 +61,14 @@ test('rejects malformed photos and can reset the full session', () => {
   const state = { stage: 'review' as const, references: [photo('a'), photo('b')], scene: photo('scene') };
   assert.deepEqual(sessionReducer(state, { type: 'reset' }), initialSession);
 });
+
+test('reference check sits between selection and camera', () => {
+  assert.equal(sessionReducer(initialSession, { type: 'open-check' }).stage, 'references');
+  let state = sessionReducer(initialSession, { type: 'add', photos: [photo('a')] });
+  state = sessionReducer(state, { type: 'open-check' });
+  assert.equal(state.stage, 'check');
+  state = sessionReducer(state, { type: 'open-camera' });
+  state = sessionReducer(state, { type: 'back' });
+  assert.equal(state.stage, 'check');
+  assert.equal(sessionReducer(state, { type: 'back' }).stage, 'references');
+});

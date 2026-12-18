@@ -24,7 +24,23 @@ namespace margelo::nitro::instashot::pose::bridge::swift {
     // Implemented in VisionCamera
     return margelo::nitro::camera::bridge::swift::get_std__shared_ptr_HybridFrameSpec_(cppType);
   }
-
+  
+  // pragma MARK: std::function<void(const std::vector<double>& /* result */)>
+  Func_void_std__vector_double_ create_Func_void_std__vector_double_(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = PoseDetector::Func_void_std__vector_double_::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](const std::vector<double>& result) mutable -> void {
+      swiftClosure.call(result);
+    };
+  }
+  
+  // pragma MARK: std::function<void(const std::exception_ptr& /* error */)>
+  Func_void_std__exception_ptr create_Func_void_std__exception_ptr(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = PoseDetector::Func_void_std__exception_ptr::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](const std::exception_ptr& error) mutable -> void {
+      swiftClosure.call(error);
+    };
+  }
+  
   // pragma MARK: std::shared_ptr<HybridPoseDetectorSpec>
   std::shared_ptr<HybridPoseDetectorSpec> create_std__shared_ptr_HybridPoseDetectorSpec_(void* NON_NULL swiftUnsafePointer) noexcept {
     PoseDetector::HybridPoseDetectorSpec_cxx swiftPart = PoseDetector::HybridPoseDetectorSpec_cxx::fromUnsafe(swiftUnsafePointer);

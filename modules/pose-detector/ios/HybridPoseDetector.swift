@@ -1,21 +1,25 @@
 import CoreMedia
+import Foundation
 import ImageIO
 import NitroModules
 import Vision
 import VisionCamera
 
+/// 앱과 "눈"(PoseReader)을 잇는 다리. 읽는 일 자체는 PoseReader가 한다.
 final class HybridPoseDetector: HybridPoseDetectorSpec {
   private let timestampLock = NSLock()
   private var lastProcessedTimestamp = -Double.infinity
 
   func detectPose(frame: any HybridFrameSpec) throws -> [Double] {
     guard let nativeFrame = frame as? NativeFrame,
-          let sampleBuffer = nativeFrame.sampleBuffer else {
+          let sampleBuffer = nativeFrame.sampleBuffer,
+          frame.width > 0, frame.height > 0 else {
       return []
     }
 
+    // 1초에 최대 10번만 분석한다. 살짝 여유를 둬야 30fps에서 3장마다 한 번이 된다.
     timestampLock.lock()
-    let shouldProcess = frame.timestamp - lastProcessedTimestamp >= 0.1
+    let shouldProcess = frame.timestamp - lastProcessedTimestamp >= 0.095
     if shouldProcess {
       lastProcessedTimestamp = frame.timestamp
     }
@@ -24,89 +28,19 @@ final class HybridPoseDetector: HybridPoseDetectorSpec {
       return []
     }
 
-    let poseRequest = VNDetectHumanBodyPoseRequest()
-    let personRequest = VNDetectHumanRectanglesRequest()
-    personRequest.upperBodyOnly = true
-    let handler = VNImageRequestHandler(
-      cmSampleBuffer: sampleBuffer,
-      orientation: imageOrientation(for: frame.orientation),
-      options: [:]
-    )
-    try handler.perform([poseRequest, personRequest])
-
-    let personBox = personRequest.results?.first?.boundingBox
-    guard let observation = poseRequest.results?.first else {
-      return emptyResult(status: personBox == nil ? 0 : 1, personBox: personBox)
-    }
-
-    let joints: [(String, VNHumanBodyPoseObservation.JointName)] = [
-      ("nose", .nose),
-      ("leftShoulder", .leftShoulder),
-      ("rightShoulder", .rightShoulder),
-      ("leftElbow", .leftElbow),
-      ("rightElbow", .rightElbow),
-      ("leftWrist", .leftWrist),
-      ("rightWrist", .rightWrist),
-      ("leftHip", .leftHip),
-      ("rightHip", .rightHip),
-      ("leftKnee", .leftKnee),
-      ("rightKnee", .rightKnee),
-      ("leftAnkle", .leftAnkle),
-      ("rightAnkle", .rightAnkle),
-    ]
-
-    let recognized = try observation.recognizedPoints(.all)
-    let visibleLocations = joints.compactMap { _, joint -> CGPoint? in
-      guard let point = recognized[joint], point.confidence >= 0.4 else {
-        return nil
-      }
-      return point.location
-    }
-    let poseBox: CGRect?
-    if let first = visibleLocations.first {
-      var minX = first.x
-      var minY = first.y
-      var maxX = first.x
-      var maxY = first.y
-      for location in visibleLocations.dropFirst() {
-        minX = min(minX, location.x)
-        minY = min(minY, location.y)
-        maxX = max(maxX, location.x)
-        maxY = max(maxY, location.y)
-      }
-      poseBox = maxX > minX && maxY > minY
-        ? CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
-        : nil
-    } else {
-      poseBox = nil
-    }
-
-    return [2.0] + boxValues(poseBox ?? personBox) + joints.flatMap { _, joint in
-      guard let point = recognized[joint] else {
-        return [0.0, 0.0, 0.0]
-      }
-      return [
-        Double(point.location.x),
-        Double(1 - point.location.y),
-        Double(point.confidence),
-      ]
-    }
+    let orientation = imageOrientation(for: frame.orientation)
+    let isSideways = orientation == .left || orientation == .right
+    let aspect = isSideways ? frame.height / frame.width : frame.width / frame.height
+    let handler = VNImageRequestHandler(cmSampleBuffer: sampleBuffer, orientation: orientation, options: [:])
+    return try PoseReader.read(handler: handler, frameAspect: aspect, segmentation: .fast).values
   }
 
-  private func emptyResult(status: Double, personBox: CGRect?) -> [Double] {
-    return [status] + boxValues(personBox) + Array(repeating: 0, count: 13 * 3)
-  }
-
-  private func boxValues(_ box: CGRect?) -> [Double] {
-    guard let box else {
-      return [0, 0, 0, 0]
+  func readPhoto(path: String) throws -> Promise<[Double]> {
+    return Promise.parallel(.global(qos: .userInitiated)) {
+      let url = path.hasPrefix("file://") ? URL(string: path) : URL(fileURLWithPath: path)
+      guard let url else { throw PoseReader.ReadError.unreadableImage(path) }
+      return try PoseReader.read(fileURL: url).values
     }
-    return [
-      Double(box.origin.x),
-      Double(1 - box.origin.y - box.height),
-      Double(box.width),
-      Double(box.height),
-    ]
   }
 
   private func imageOrientation(for orientation: CameraOrientation) -> CGImagePropertyOrientation {

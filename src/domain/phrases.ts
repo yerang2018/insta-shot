@@ -35,3 +35,22 @@ export const STRONG_PHRASES: Partial<Record<InstructionId, string>> = {
 export function phraseFor(instruction: InstructionId, strength: Strength = 'small'): string {
   return (strength === 'large' ? STRONG_PHRASES[instruction] : undefined) ?? PHRASES[instruction];
 }
+
+/** 레퍼런스 확인 화면과 촬영 화면의 상태 문장. */
+export const READING_PHRASES = {
+  reading: '사진을 읽고 있어요',
+  ready: '사람을 찾았어요. 테두리와 점이 맞는지 봐 주세요',
+  'no-person': '사진에서 사람을 못 찾았어요. 사람이 크고 또렷하게 나온 사진으로 바꿔 주세요',
+  'person-too-small': '사람이 너무 작게 나왔어요. 조금 더 크게 나온 사진으로 바꿔 주세요',
+  'invalid-frame': '사진을 읽지 못했어요. 다른 사진으로 해 주세요',
+  failed: '사진을 읽지 못했어요. 다른 사진으로 해 주세요',
+  unsupported: '실시간 안내는 아직 아이폰에서만 돼요',
+} as const;
+
+export const CROP_PHRASES = {
+  'full-body': '전신',
+  'knee-up': '무릎 위',
+  'waist-up': '허리 위',
+  'chest-up': '가슴 위',
+  unknown: '관절이 잘 안 보임',
+} as const;
