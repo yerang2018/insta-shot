@@ -32,6 +32,15 @@ export type ProjectedObservation = Observation & {
   clippedVertically: boolean;
   /** 잘라 내기 전 사람 틀의 높이(비교 틀 높이를 1로 본 값). 사람을 못 찾았으면 null. */
   fullPersonHeight: number | null;
+  /**
+   * 비교 틀에 맞춰 잘라 내기 전의 사람 틀(비교 틀 기준 좌표라서 0보다 작거나 1보다 클 수 있다).
+   * 카메라 장면이 비교 틀보다 넓어서, 틀 밖으로 조금 나간 머리나 발도 여기에는 들어 있다.
+   */
+  fullPerson: NormalizedBox | null;
+  /** 사람 틀이 카메라 장면의 왼쪽이나 오른쪽 가장자리에서 잘렸는지. */
+  clippedHorizontally: boolean;
+  /** 잘라 내기 전 사람 틀의 너비(비교 틀 너비를 1로 본 값). 사람을 못 찾았으면 null. */
+  fullPersonWidth: number | null;
 };
 
 const EDGE_MARGIN = 0.01;
@@ -84,15 +93,22 @@ export function projectIntoGuide(observation: Observation, targetAspect: number)
   let person: NormalizedBox | null = null;
   let clippedVertically = false;
   let fullPersonHeight: number | null = null;
+  let clippedHorizontally = false;
+  let fullPersonWidth: number | null = null;
+  let fullPerson: NormalizedBox | null = null;
   const edges: EdgeContact = { top: false, bottom: false, left: false, right: false };
   if (isUsableBox(observation.person)) {
     clippedVertically = observation.person.y <= EDGE_MARGIN
       || observation.person.y + observation.person.height >= 1 - EDGE_MARGIN;
     fullPersonHeight = observation.person.height / guide.height;
+    clippedHorizontally = observation.person.x <= EDGE_MARGIN
+      || observation.person.x + observation.person.width >= 1 - EDGE_MARGIN;
+    fullPersonWidth = observation.person.width / guide.width;
     const rawLeft = toGuideX(observation.person.x);
     const rawTop = toGuideY(observation.person.y);
     const rawRight = toGuideX(observation.person.x + observation.person.width);
     const rawBottom = toGuideY(observation.person.y + observation.person.height);
+    fullPerson = { x: rawLeft, y: rawTop, width: rawRight - rawLeft, height: rawBottom - rawTop };
     const left = Math.max(0, rawLeft);
     const top = Math.max(0, rawTop);
     const right = Math.min(1, rawRight);
@@ -114,6 +130,9 @@ export function projectIntoGuide(observation: Observation, targetAspect: number)
     allLandmarks,
     clippedVertically,
     fullPersonHeight,
+    clippedHorizontally,
+    fullPersonWidth,
+    fullPerson,
   };
   if (typeof observation.rollDegrees === 'number' && Number.isFinite(observation.rollDegrees)) {
     projected.rollDegrees = observation.rollDegrees;

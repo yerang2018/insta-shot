@@ -72,6 +72,35 @@ test('real photos: look-alike shots are almost never failed', () => {
   assert.ok(missed.length / passShots.length <= 0.03, `비슷한 사진 ${passShots.length}장 중 ${missed.length}장을 탈락시킴`);
 });
 
+test('real photos: with the outline alone (no joints) the rules still mostly work', () => {
+  // 뒷모습이나 긴 코트처럼 관절을 못 믿는 경우. 사람 틀만으로 구도 안내가 돌아가야 한다는 설계 원칙을 잰다.
+  // 같은 사진을 다시 자른 것이라 팔 모양이 같다. 팔 모양이 다르면 너비 잣대는 이보다 덜 맞는다.
+  const outlineOnly = sheet.map((item) => ({
+    ...item,
+    reference: item.reference && { ...item.reference, landmarks: {} },
+    shots: item.shots.map((shot) => ({ ...shot, observation: { ...shot.observation, landmarks: {} } })),
+  }));
+  const report = gradeSheet(outlineOnly);
+  assert.ok(report.verdictAccuracy != null && report.verdictAccuracy >= 0.95, `판정 ${report.verdictCorrect}/${report.graded}`);
+  assert.ok(report.instructionAccuracy != null && report.instructionAccuracy >= 0.9, `안내 ${report.instructionCorrect}/${report.graded}`);
+});
+
+test('real photos: a live outline that misses the head does not change the answers', () => {
+  // 실시간 눈이 머리를 놓쳐 사람 틀 위쪽이 20% 짧게 나온 경우. 관절이 있으면 틀 하나가 틀려도 다른 잣대가 잡아 준다.
+  const shortOutline = sheet.map((item) => ({
+    ...item,
+    shots: item.shots.map((shot) => {
+      const person = shot.observation.person;
+      return person
+        ? { ...shot, observation: { ...shot.observation, person: { ...person, y: person.y + person.height * 0.2, height: person.height * 0.8 } } }
+        : shot;
+    }),
+  }));
+  const report = gradeSheet(shortOutline);
+  assert.ok(report.verdictAccuracy != null && report.verdictAccuracy >= 0.98, `판정 ${report.verdictCorrect}/${report.graded}`);
+  assert.ok(report.instructionAccuracy != null && report.instructionAccuracy >= 0.95, `안내 ${report.instructionCorrect}/${report.graded}`);
+});
+
 const sequences = readFixture<{ sequences: RawSequence[] }>('real-sequences.json').sequences;
 
 /**

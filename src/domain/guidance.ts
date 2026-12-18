@@ -83,8 +83,8 @@ export type Choice = { instruction: InstructionId; strength: Strength };
 
 export type Evaluation = Choice & { measurement: Measurement; matchPercent: number | null };
 
-/** 크기를 재는 잣대. */
-export type SizeCue = 'box' | 'torso' | 'shoulders' | 'head';
+/** 크기를 재는 잣대. 'width'(사람 틀 너비)는 다른 잣대가 하나도 없을 때만 쓴다. */
+export type SizeCue = 'box' | 'torso' | 'shoulders' | 'head' | 'width';
 
 /** 위치를 재는 기준점. */
 export type PositionBasis = 'head-shoulders' | 'shoulders' | 'nose' | 'hips' | 'box';
@@ -200,15 +200,34 @@ export function measure(
   const referenceClipped = recipe.subject.y <= CLIP_MARGIN || recipe.subject.y + recipe.subject.height >= 1 - CLIP_MARGIN;
   const referenceCues = sizeCues(recipe.landmarks, recipe.aspect, confidence, referenceClipped ? null : recipe.subject.height);
   const liveCues = sizeCues(live.allLandmarks, recipe.aspect, confidence, live.clippedVertically ? null : live.fullPersonHeight);
-  const scaleCues = (Object.keys(referenceCues) as SizeCue[]).filter((name) => liveCues[name] != null);
-  const scaleRatio = scaleCues.length > 0
-    ? median(scaleCues.map((name) => liveCues[name]! / referenceCues[name]!))
-    : live.person.height / recipe.subject.height;
+  let scaleCues = (Object.keys(referenceCues) as SizeCue[]).filter((name) => liveCues[name] != null);
+  let scaleRatio: number;
+  if (scaleCues.length > 0) {
+    scaleRatio = median(scaleCues.map((name) => liveCues[name]! / referenceCues[name]!));
+  } else {
+    // 관절도 없고 사람이 위아래로 잘려 있을 때. 잘린 높이는 카메라를 위아래로만 움직여도 변해서 거리로 착각한다.
+    // 너비는 위아래로 잘려도 그대로라서, 양옆이 잘리지 않았으면 너비로 잰다. 팔 모양에 따라 달라지므로 마지막 수단이다.
+    const referenceClippedSideways = recipe.subject.x <= CLIP_MARGIN || recipe.subject.x + recipe.subject.width >= 1 - CLIP_MARGIN;
+    const widthRatio = !referenceClippedSideways && live.fullPersonWidth != null
+      && recipe.subject.width >= MIN_CUE_LENGTH && live.fullPersonWidth >= MIN_CUE_LENGTH
+      ? live.fullPersonWidth / recipe.subject.width
+      : null;
+    // 지금 화면에서 양옆까지 잘렸으면 보이는 너비는 실제보다 좁다. 그래도 레퍼런스보다 넓다면 "더 가깝다"는 것은 확실하다.
+    if (widthRatio != null && (!live.clippedHorizontally || widthRatio > 1)) {
+      scaleCues = ['width'];
+      scaleRatio = widthRatio;
+    } else {
+      scaleRatio = live.person.height / recipe.subject.height;
+    }
+  }
 
   // 위치: 머리와 어깨의 가운데끼리 비교한다. 관절로 못 재면 사람 틀의 가운데(가로)와 윗변(세로)으로 잰다.
+  // 비교 틀에 맞춰 잘라 낸 틀이 아니라 카메라가 본 그대로의 틀을 쓴다. 잘라 낸 틀은 머리가 틀 위로 나가도 0에서 멈춰서
+  // "카메라를 위로"를 못 낸다.
+  const liveBox = live.fullPerson ?? live.person;
   const position = positionOffset(recipe.landmarks, live.allLandmarks, confidence) ?? {
-    x: centerX(live.person) - centerX(recipe.subject),
-    y: live.person.y - recipe.subject.y,
+    x: centerX(liveBox) - centerX(recipe.subject),
+    y: liveBox.y - recipe.subject.y,
     basis: 'box' as const,
   };
 

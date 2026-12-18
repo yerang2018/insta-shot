@@ -134,6 +134,55 @@ test('무릎 위까지만 나온 레퍼런스는 잘린 사람 틀이 아니라 
   assert.equal(tooFar.instruction, 'move-closer');
 });
 
+/** 관절은 하나도 못 믿고 사람 틀만 있는 경우(뒷모습, 긴 코트). 눈이 주는 틀은 화면 밖으로 나가지 못한다. */
+function outlineOnly(box: NormalizedBox, frameAspect = 0.8) {
+  const left = Math.max(0, box.x), top = Math.max(0, box.y);
+  const right = Math.min(1, box.x + box.width), bottom = Math.min(1, box.y + box.height);
+  return fakeObservation({ box: { x: left, y: top, width: right - left, height: bottom - top }, confidence: 0.2, frameAspect });
+}
+
+test('사람 틀만 있고 허리 아래가 잘린 레퍼런스: 너비로 거리를 재고, 위아래로 움직인 것을 거리로 착각하지 않는다', () => {
+  // 허리까지만 나온 레퍼런스. 사람 틀이 화면 아래에서 잘린다.
+  const result = buildRecipe(outlineOnly({ x: 0.25, y: 0.1, width: 0.5, height: 1.6 }));
+  assert.ok(result.ok);
+  const waistUp = result.recipe;
+
+  // 1.3배 가까이. 잘린 높이는 그대로라서 높이만 보면 모른다.
+  const closer = evaluateOnce(waistUp, outlineOnly({ x: 0.175, y: 0.1, width: 0.65, height: 2.08 }));
+  assert.deepEqual(closer.measurement.status === 'measured' && closer.measurement.scaleCues, ['width']);
+  assert.equal(closer.instruction, 'move-back');
+
+  // 거리는 같고 사람이 화면에서 아래로 내려갔다. 잘린 높이가 줄어들지만 거리 안내가 아니라 위아래 안내가 나와야 한다.
+  const lower = evaluateOnce(waistUp, outlineOnly({ x: 0.25, y: 0.2, width: 0.5, height: 1.6 }));
+  assert.equal(lower.instruction, 'tilt-camera-down');
+
+  // 똑같이 서면 합격.
+  assert.equal(evaluateOnce(waistUp, outlineOnly({ x: 0.25, y: 0.1, width: 0.5, height: 1.6 })).instruction, 'hold');
+});
+
+test('사람 틀만 있고 지금 화면에서 양옆까지 잘렸을 때: 레퍼런스보다 넓으면 가깝다고 하고, 좁으면 너비를 믿지 않는다', () => {
+  const result = buildRecipe(outlineOnly({ x: 0.25, y: 0.1, width: 0.5, height: 1.6 }));
+  assert.ok(result.ok);
+
+  // 화면을 꽉 채울 만큼 가깝다. 보이는 너비가 실제보다 좁아도 레퍼런스보다는 넓다.
+  const filling = evaluateOnce(result.recipe, outlineOnly({ x: -0.2, y: 0.1, width: 1.4, height: 3 }));
+  assert.equal(filling.instruction, 'move-back');
+
+  // 사람이 왼쪽으로 반쯤 나갔다. 보이는 너비가 좁은 것은 멀어서가 아니라 잘려서다.
+  const halfOut = evaluateOnce(result.recipe, outlineOnly({ x: -0.2, y: 0.1, width: 0.5, height: 1.6 }));
+  assert.equal(halfOut.instruction, 'pan-camera-left');
+});
+
+test('사람 틀만 있을 때 머리가 비교 틀 위로 나가면 카메라가 본 만큼으로 위치를 잰다', () => {
+  const result = buildRecipe(outlineOnly({ x: 0.3, y: 0.04, width: 0.4, height: 1.2 }));
+  assert.ok(result.ok);
+
+  // 3:4 카메라는 4:5 비교 틀보다 위아래로 조금 더 본다. 사람이 위로 올라가 머리가 카메라 화면 맨 위에 닿았다.
+  const headAtTop = evaluateOnce(result.recipe, outlineOnly({ x: 0.3, y: -0.05, width: 0.4, height: 1.2 }, 0.75));
+  assert.equal(headAtTop.measurement.status === 'measured' && headAtTop.measurement.positionBasis, 'box');
+  assert.equal(headAtTop.instruction, 'tilt-camera-up');
+});
+
 test('카메라 화면 비율이 레퍼런스와 달라도 같은 판정이 나온다', () => {
   const same = fakeObservation({ box: REF_BOX });
   assert.equal(evaluateOnce(recipe, placeInFrame(same, 9 / 16)).instruction, 'hold');

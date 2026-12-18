@@ -230,7 +230,7 @@ export function gradeSheet(cases: SheetCase[], config: GuidanceConfig = DEFAULT_
   };
 }
 
-const CUE_NAMES: Record<SizeCue, string> = { box: '사람 틀', torso: '몸통', shoulders: '어깨 너비', head: '머리와 어깨 사이' };
+const CUE_NAMES: Record<SizeCue, string> = { box: '사람 틀', torso: '몸통', shoulders: '어깨 너비', head: '머리와 어깨 사이', width: '사람 틀 너비' };
 
 /** 크기를 무엇으로 쟀는지 한국어로. 개발용 표시와 성적표에 쓴다. */
 export function describeCues(cues: SizeCue[]): string {
