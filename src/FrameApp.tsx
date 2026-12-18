@@ -90,9 +90,10 @@ function FrameApp() {
 
   function strip() {
     return <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}>
-      {references.map((photo, index) => <View key={photo.id} style={s.stripPhoto}>
-        <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={`레퍼런스 ${index + 1}`} /><Text style={s.photoNumber}>{String(index + 1).padStart(2, '0')}</Text>
-      </View>)}
+      {references.map((photo, index) => <Pressable key={photo.id} accessibilityRole="button" accessibilityLabel={`레퍼런스 ${index + 1}과 비교`} accessibilityState={{ selected: photo.id === active?.id }}
+        onPress={() => setActiveId(photo.id)} style={[s.stripPhoto, photo.id === active?.id && s.stripActive]}>
+        <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /><Text style={s.photoNumber}>{String(index + 1).padStart(2, '0')}</Text>
+      </Pressable>)}
     </ScrollView>;
   }
 
@@ -143,9 +144,12 @@ function FrameApp() {
       </View>}
 
       {stage === 'review' && scene && <ScrollView key="review" contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-        {screenTitle('같은 느낌의 시작', '레퍼런스와 지금 찍은 사진을 함께 확인해요.')}
-        <View style={s.reviewFrame}><Image source={{ uri: scene.uri }} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel="촬영한 현장 사진" /><View style={s.cameraBadge}><Text style={s.cameraBadgeText}>MY FRAME</Text></View></View>
-        <View style={s.sectionHeading}><Text style={s.sectionTitle}>나의 레퍼런스</Text><Text style={s.caption}>{references.length}장</Text></View>{strip()}
+        {screenTitle('나란히 비교', '왼쪽이 레퍼런스, 오른쪽이 방금 찍은 사진이에요.')}
+        <View style={s.compare}>
+          {active && <View style={s.compareSide}><Image source={{ uri: active.uri }} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel="레퍼런스 사진" /></View>}
+          <View style={s.compareSide}><Image source={{ uri: scene.uri }} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel="방금 찍은 사진" /></View>
+        </View>
+        {references.length > 1 && <><Text style={s.caption}>다른 레퍼런스와 비교하려면 사진을 누르세요.</Text>{strip()}</>}
         <AnalysisPanel key={analysisKey} references={references} scene={scene} result={currentAnalysis}
           onResult={result => setAnalysis({ key: analysisKey, result })} />
         {confirmReset ? <View style={s.resetBox}><Text style={s.caption}>선택한 사진과 저장하지 않은 촬영 사진을 비울까요?</Text><View style={s.resetActions}>
@@ -177,5 +181,6 @@ const s = StyleSheet.create({
   button: { minHeight: 54, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 16, backgroundColor: c.ink, alignItems: 'center', justifyContent: 'center' }, buttonText: { fontSize: 14, fontWeight: '600', color: '#FFFDF7' }, secondaryButton: { backgroundColor: 'transparent', borderWidth: 1, borderColor: c.line }, secondaryText: { color: c.ink }, disabled: { opacity: 0.38 }, pressed: { opacity: 0.7 }, footer: { paddingHorizontal: 24, paddingTop: 12, paddingBottom: 16, borderTopWidth: 1, borderTopColor: c.line, backgroundColor: c.paper }, footerHint: { fontSize: 10, color: c.muted, textAlign: 'center', marginBottom: 10 }, footerRow: { flexDirection: 'row', gap: 10 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 22 }, back: { width: 32, minHeight: 44, justifyContent: 'center' }, backText: { fontSize: 25, color: c.ink }, screenTitle: { fontSize: 24, fontWeight: '600', letterSpacing: -1, color: c.ink, marginBottom: 5 }, cameraFrame: { aspectRatio: 3 / 4, width: '100%', backgroundColor: '#34372F', borderRadius: 16, overflow: 'hidden' }, vGuide: { position: 'absolute', top: 0, bottom: 0, width: 1, backgroundColor: '#FFFFFF55' }, hGuide: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: '#FFFFFF55' }, cameraBadge: { position: 'absolute', top: 16, left: 14, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#262722A0', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 20 }, liveDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: '#E6F5B6' }, cameraBadgeText: { color: '#FFFDF7', fontSize: 9, fontWeight: '600', letterSpacing: 1 },
   permissionPanel: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 }, permissionIcon: { fontSize: 44, color: '#D4D9BF', marginBottom: 18 }, permissionTitle: { fontSize: 17, color: '#F7F6F0', fontWeight: '600', textAlign: 'center' }, permissionDescription: { fontSize: 12, lineHeight: 21, color: '#BABEAE', textAlign: 'center', marginTop: 12 }, permissionButton: { marginTop: 25, paddingHorizontal: 20, paddingVertical: 14, borderRadius: 8, backgroundColor: '#E8ECD9' }, permissionButtonText: { color: '#34372F', fontSize: 12, fontWeight: '600' }, cameraControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }, control: { minHeight: 44, minWidth: 65, justifyContent: 'center' }, controlText: { fontSize: 12, color: c.ink }, cameraHint: { fontSize: 10, color: c.muted },
+  compare: { flexDirection: 'row', gap: 8, marginBottom: 14 }, compareSide: { flex: 1, aspectRatio: 3 / 4, borderRadius: 10, overflow: 'hidden', backgroundColor: '#DDDFD3' }, stripActive: { borderWidth: 2, borderColor: c.accent },
   strip: { gap: 8, paddingVertical: 4 }, stripPhoto: { width: 74, height: 96, borderRadius: 7, overflow: 'hidden', backgroundColor: c.soft }, reviewFrame: { width: '100%', aspectRatio: 3 / 4, borderRadius: 14, overflow: 'hidden', backgroundColor: '#DDDFD3' }, comingCard: { borderRadius: 14, padding: 20, backgroundColor: '#ECEEE1', marginTop: 24 }, comingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }, comingLabel: { fontSize: 8, letterSpacing: 1.5, color: '#646D4E', fontWeight: '700' }, comingTag: { fontSize: 9, color: '#737A62' }, comingTitle: { fontSize: 23, lineHeight: 32, fontWeight: '500', letterSpacing: -0.8, color: c.ink, marginTop: 18 }, comingDescription: { fontSize: 12, lineHeight: 21, color: '#717761', marginTop: 12 }, link: { minHeight: 44, justifyContent: 'center', alignItems: 'center', paddingVertical: 12, marginTop: 8 }, linkText: { fontSize: 11, color: c.muted }, resetBox: { marginTop: 20, borderWidth: 1, borderColor: c.line, padding: 14, borderRadius: 10 }, resetActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 20 }, notice: { marginHorizontal: 24, marginBottom: 10, padding: 14, flexDirection: 'row', gap: 12, borderRadius: 10, backgroundColor: '#F0E4D9' }, noticeText: { flex: 1, fontSize: 12, lineHeight: 19, color: '#78442E' }, noticeClose: { fontSize: 20, color: '#78442E' },
 });

@@ -11,7 +11,8 @@ import { lensPresets } from './domain/lens';
 import { observationFromValues } from './domain/observation-values';
 import type { Photo } from './domain/session';
 import { readTilt } from './domain/tilt';
-import GuideLayer from './GuideLayer';
+import { limbLine } from './domain/pose-limbs';
+import GuideLayer, { type LimbLine } from './GuideLayer';
 import { readingPhrase } from './ReferenceCheck';
 import ReferenceOverlay from './ReferenceOverlay';
 import { getPoseDetector } from './services/pose';
@@ -73,11 +74,12 @@ export default function CaptureScreen({ references, active, reading, lastShot, o
   const lastAspect = useRef(0.75);
   const [scene, setScene] = useState<{ aspect: number; rotation: 0 | 90 | -90; roll: number | null }>({ aspect: 0.75, rotation: 0, roll: null });
   const [shown, setShown] = useState<Shown | null>(null);
+  const [limb, setLimb] = useState<LimbLine | null>(null);
   const [debugText, setDebugText] = useState<string | null>(null);
   const live = useRef({ session, guiding, debugOn });
   live.current = { session, guiding, debugOn };
 
-  useEffect(() => { session?.reset(); setShown(null); setDebugText(null); }, [session, guiding]);
+  useEffect(() => { session?.reset(); setShown(null); setLimb(null); setDebugText(null); }, [session, guiding]);
 
   useEffect(() => {
     Accelerometer.setUpdateInterval(60);
@@ -103,6 +105,8 @@ export default function CaptureScreen({ references, active, reading, lastShot, o
     if (tilt.rollDegrees != null) observation.rollDegrees = tilt.rollDegrees;
     const output = current.update(observation, timestamp * 1000);
     setShown((old) => old?.phrase === output.phrase && old.ready === output.ready ? old : { phrase: output.phrase, ready: output.ready });
+    // 포즈 안내 중에만 값이 있어서, 다른 때는 화면을 다시 그리지 않는다.
+    setLimb(output.poseFocus ? limbLine(observation.landmarks, output.poseFocus.limb) : null);
     if (debugging) {
       const m = output.measurement;
       setDebugText(m.status === 'no-person' ? '사람 없음' : [
@@ -213,7 +217,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, o
       </View>}
       {overlay && <ReferenceOverlay key={references.map((photo) => photo.uri).join('|')} references={references} />}
       <GuideLayer width={width} height={previewHeight} frameAspect={scene.aspect} rotation={scene.rotation} recipe={guiding ? recipe : null}
-        phrase={overlay ? null : phrase} ready={ready} rollDegrees={scene.roll} showLevel={level} debug={debugOn && guiding ? debugText : null} />
+        phrase={overlay ? null : phrase} ready={ready} rollDegrees={scene.roll} showLevel={level} limb={guiding ? limb : null} debug={debugOn && guiding ? debugText : null} />
       {overlay && phrase && <View pointerEvents="none" style={s.lowPhraseRow}><Text style={[s.lowPhrase, ready && { backgroundColor: '#30D158', color: '#06210D' }]}>{phrase}</Text></View>}
       {countdown != null && <View pointerEvents="none" style={s.countdownArea}><Text style={[s.countdown, iconTurn]}>{countdown}</Text></View>}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: blink }]} />
