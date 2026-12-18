@@ -12,6 +12,12 @@ import { useReferenceReadings } from './useReferenceReadings';
 import VisionCameraProbe from './VisionCameraProbe';
 import type { AnalysisResult } from './domain/analysis';
 
+/**
+ * 서버 AI(Gemini) 분석. 느리고 부정확해서 꺼 둔다(DESIGN.md 3번). 코드는 지우지 않고 남겨 둔다.
+ * 켜면 사진이 서버로 가므로 첫 화면의 안내 문구도 함께 바꿔야 한다.
+ */
+const CLOUD_ANALYSIS_ENABLED: boolean = false;
+
 const c = { ink: '#262722', muted: '#777B70', paper: '#F7F6F0', line: '#DFE1D5', accent: '#C34D31', soft: '#EEEDE4' };
 
 function Button({ title, onPress, disabled, secondary, busy, dimWhenDisabled = true }: { title: string; onPress: () => void; disabled?: boolean; secondary?: boolean; busy?: boolean; dimWhenDisabled?: boolean }) {
@@ -135,7 +141,7 @@ function FrameApp() {
             {busy ? <ActivityIndicator color={c.accent} /> : <Text style={s.plus}>+</Text>}<Text style={s.addText}>{references.length ? '추가하기' : '앨범에서 사진 선택'}</Text>
           </Pressable>}
         </View>
-        <Text style={s.privacyNote}>AI 분석 전 전송을 확인하셨을 때만 사진을 보내요.</Text>
+        <Text style={s.privacyNote}>사진은 폰 안에서만 읽고, 밖으로 보내지 않아요.</Text>
       </ScrollView>}
 
       {stage === 'check' && active && <View key="check" style={[s.content, { flex: 1, paddingTop: 16, paddingBottom: 12 }]}>
@@ -150,8 +156,8 @@ function FrameApp() {
           <View style={s.compareSide}><Image source={{ uri: scene.uri }} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel="방금 찍은 사진" /></View>
         </View>
         {references.length > 1 && <><Text style={s.caption}>다른 레퍼런스와 비교하려면 사진을 누르세요.</Text>{strip()}</>}
-        <AnalysisPanel key={analysisKey} references={references} scene={scene} result={currentAnalysis}
-          onResult={result => setAnalysis({ key: analysisKey, result })} />
+        {CLOUD_ANALYSIS_ENABLED && <AnalysisPanel key={analysisKey} references={references} scene={scene} result={currentAnalysis}
+          onResult={result => setAnalysis({ key: analysisKey, result })} />}
         {confirmReset ? <View style={s.resetBox}><Text style={s.caption}>선택한 사진과 저장하지 않은 촬영 사진을 비울까요?</Text><View style={s.resetActions}>
           <Pressable accessibilityRole="button" onPress={() => setConfirmReset(false)} style={s.link}><Text style={s.linkText}>취소</Text></Pressable>
           <Pressable accessibilityRole="button" onPress={() => { dispatch({ type: 'reset' }); setSaved(false); }} style={s.link}><Text style={[s.linkText, { color: c.accent }]}>비우고 새로 시작</Text></Pressable>
