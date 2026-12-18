@@ -170,8 +170,10 @@ enum PoseReader {
       let index = (y - y0) * spanX + (x - x0)
       if !visited[index] { visited[index] = true; stack.append(index) }
     }
-    for y in max(y0, Int(inner.minY * Double(height)))..<max(y0, min(y1, Int(inner.maxY * Double(height)))) {
-      for x in max(x0, Int(inner.minX * Double(width)))..<max(x0, min(x1, Int(inner.maxX * Double(width)))) { visit(x, y) }
+    let seedX0 = min(x1, max(x0, Int(inner.minX * Double(width)))), seedX1 = max(seedX0, min(x1, Int(inner.maxX * Double(width))))
+    let seedY0 = min(y1, max(y0, Int(inner.minY * Double(height)))), seedY1 = max(seedY0, min(y1, Int(inner.maxY * Double(height))))
+    for y in seedY0..<seedY1 {
+      for x in seedX0..<seedX1 { visit(x, y) }
     }
     while let index = stack.popLast() {
       let column = index % spanX, row = index / spanX

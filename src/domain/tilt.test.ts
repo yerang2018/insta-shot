@@ -50,3 +50,15 @@ test('폰이 바닥을 보면 기울기를 말하지 않는다', () => {
   assert.equal(readTilt(0.1, -0.1, 0.75).rollDegrees, null);
   assert.equal(readTilt(Number.NaN, 0, 0.75).rollDegrees, null);
 });
+
+test('폰이 눕는 쪽에 가까우면 거꾸로 든 것으로 보지 않는다', () => {
+  assert.equal(readTilt(0, 0.4, 0.75, 0, -0.9).screenRotation, 0);
+  assert.equal(readTilt(0, 0.8, 0.75, 0, -0.5).screenRotation, 180);
+});
+
+test('대각선으로 들고 흔들려도 세로와 가로를 오가지 않는다', () => {
+  for (const degrees of [43, 45, 47]) {
+    assert.equal(readTilt(...gravity(degrees), null, 0).screenRotation, 0);
+    assert.equal(readTilt(...gravity(degrees), null, -90).screenRotation, -90);
+  }
+});

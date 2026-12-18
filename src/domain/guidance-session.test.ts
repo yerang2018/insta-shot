@@ -226,3 +226,16 @@ test('장면이 한동안 끊겼다 돌아오면 옛 초록불을 이어 가지 
   assert.equal(back.ready, false);
   assert.equal(back.instruction, 'pan-camera-right');
 });
+
+test('관절이 잠깐 흐려져도 사람 틀로 갈아타서 초록불을 켜지 않는다', () => {
+  const session = createGuidanceSession(recipe);
+  const far = fakeObservation({ box: { x: 0.34, y: 0.18, width: 0.32, height: 0.64 } });
+  // 모자와 가방 때문에 틀은 레퍼런스만큼 크다.
+  const clear = { ...far, person: REF_BOX };
+  const blurry = { frameAspect: far.frameAspect, person: REF_BOX, landmarks: {} };
+  for (let now = 0; now <= 12000; now += 100) {
+    const output = session.update(now % 1000 < 600 ? clear : blurry, now);
+    assert.equal(output.ready, false, `${now}ms`);
+    assert.equal(output.instruction, 'move-closer', `${now}ms`);
+  }
+});

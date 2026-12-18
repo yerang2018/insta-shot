@@ -7,6 +7,7 @@ import {
   type GuidanceConfig,
   type InstructionId,
   type Measurement,
+  type ScaleBasis,
   type Strength,
 } from './guidance.ts';
 import type { Observation } from './observation.ts';
@@ -39,6 +40,13 @@ const FOCUS_NAME_DEGREES = 20;
 
 /** 장면이 이만큼 끊기면 같은 촬영이 이어진다고 보지 않는다. */
 const FRAME_GAP_MS = 1500;
+
+/**
+ * 관절이 잠깐 흐려져 사람 틀로만 잴 수 있을 때, 이 시간까지는 관절로 잰 직전 크기를 그대로 믿는다.
+ * 사람 틀은 모자나 가방까지 들어가서, 바로 갈아타면 초록불이 잠깐씩 잘못 켜진다.
+ */
+const JOINT_SIZE_HOLD_MS = 1000;
+const JOINT_BASES: ScaleBasis[] = ['segments', 'torso'];
 
 export const DEFAULT_SESSION_TIMING: SessionTiming = {
   smoothingMs: 250,
@@ -82,6 +90,7 @@ export function createGuidanceSession(
   let smoothed: Measured | null = null;
   let lastUpdateMs: number | null = null;
   let lastSeenMs: number | null = null;
+  let lastJointSizeMs: number | null = null;
   let displayed: Choice | null = null;
   let displayedSinceMs = 0;
   let candidate: InstructionId | null = null;
@@ -95,6 +104,7 @@ export function createGuidanceSession(
     smoothed = null;
     lastUpdateMs = null;
     lastSeenMs = null;
+    lastJointSizeMs = null;
     displayed = null;
     displayedSinceMs = 0;
     candidate = null;
@@ -158,11 +168,13 @@ export function createGuidanceSession(
     const blendOptional = (before: number | null, after: number | null) => (
       after == null ? null : before == null ? after : blend(before, after)
     );
+    const holdSize = JOINT_BASES.includes(previous.scaleBasis) && !JOINT_BASES.includes(raw.scaleBasis)
+      && lastJointSizeMs != null && nowMs - lastJointSizeMs < JOINT_SIZE_HOLD_MS;
     return {
       status: 'measured',
       // 크기를 재는 기준이 바뀌면(사람 틀 ↔ 몸통) 이전 값과 섞지 않는다.
-      scaleRatio: previous.scaleBasis === raw.scaleBasis ? blend(previous.scaleRatio, raw.scaleRatio) : raw.scaleRatio,
-      scaleBasis: raw.scaleBasis,
+      scaleRatio: holdSize ? previous.scaleRatio : previous.scaleBasis === raw.scaleBasis ? blend(previous.scaleRatio, raw.scaleRatio) : raw.scaleRatio,
+      scaleBasis: holdSize ? previous.scaleBasis : raw.scaleBasis,
       horizontalOffset: blend(previous.horizontalOffset, raw.horizontalOffset),
       // 세로 위치도 재는 기준이 바뀌면(몸통 ↔ 어깨 ↔ 코) 이전 값과 섞지 않는다.
       verticalOffset: previous.verticalBasis === raw.verticalBasis
@@ -204,6 +216,7 @@ export function createGuidanceSession(
     }
 
     lastSeenMs = nowMs;
+    if (JOINT_BASES.includes(raw.scaleBasis)) lastJointSizeMs = nowMs;
     smoothed = smooth(raw, nowMs);
     lastUpdateMs = nowMs;
 
@@ -235,7 +248,8 @@ export function createGuidanceSession(
       ...displayed,
       phrase: phraseForGuidance(displayed.instruction, displayed.strength, focus),
       poseFocus: focus,
-      ready: displayed.instruction === 'hold' && nowMs - displayedSinceMs >= timing.readyDelayMs,
+      // 거리를 잴 자가 하나도 없으면 맞았는지 알 수 없으니 초록불을 켜지 않는다.
+      ready: displayed.instruction === 'hold' && smoothed.scaleBasis !== 'unknown' && nowMs - displayedSinceMs >= timing.readyDelayMs,
       matchPercent: matchPercent(smoothed, config),
       measurement: smoothed,
     };

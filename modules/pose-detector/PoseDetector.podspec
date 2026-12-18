@@ -18,4 +18,7 @@ Pod::Spec.new do |s|
 
   s.dependency "VisionCamera"
   install_modules_dependencies(s)
+
+  # 장면마다 픽셀을 훑는 계산이라 시험용 앱에서도 최적화를 켠다. 끄면 수십 배 느려져 실시간 안내가 안 된다.
+  s.pod_target_xcconfig = (s.attributes_hash["pod_target_xcconfig"] || {}).merge("SWIFT_OPTIMIZATION_LEVEL" => "-O")
 end

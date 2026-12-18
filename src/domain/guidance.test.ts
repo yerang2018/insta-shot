@@ -218,3 +218,26 @@ test('팔 하나를 굽혀 짧게 보여도 크기는 그대로 잰다', () => {
   const { measurement } = evaluateOnce(made.recipe, fakeObservation({ box, pose: { ...STANDING, leftElbow: { x: 0.28, y: 0.26 }, leftWrist: { x: 0.3, y: 0.22 } } }));
   assert.ok(measurement.status === 'measured' && Math.abs(measurement.scaleRatio - 1) < 1e-9);
 });
+
+test('얼굴 가까이 찍은 레퍼런스도 어깨너비로 거리를 잰다', () => {
+  // 틀이 옆과 아래로 잘리고 어깨만 보이는 사진.
+  const hidden = ALL_JOINTS.filter((joint) => joint !== 'leftShoulder' && joint !== 'rightShoulder');
+  const shot = (ratio: number) => ({
+    ...fakeObservation({ box: { x: 0.5 - 0.4 * ratio, y: 0.5 - 0.4 * ratio, width: 0.8 * ratio, height: 2 * ratio }, hidden }),
+    person: { x: 0, y: 0.2, width: 0.9, height: 0.8 },
+  });
+  const made = buildRecipe(shot(1));
+  assert.ok(made.ok);
+  assert.equal(evaluateOnce(made.recipe, shot(1)).instruction, 'hold');
+  assert.equal(evaluateOnce(made.recipe, shot(0.7)).instruction, 'move-closer');
+  assert.equal(evaluateOnce(made.recipe, shot(1.3)).instruction, 'move-back');
+});
+
+test('몸을 돌려 어깨너비가 좁아 보여도 멀어졌다고 하지 않는다', () => {
+  const box = { x: 0.3, y: 0.1, width: 0.4, height: 0.8 };
+  const hidden = ALL_JOINTS.filter((joint) => !/Shoulder|Hip/.test(joint));
+  const made = buildRecipe(fakeObservation({ box, hidden }));
+  assert.ok(made.ok);
+  const turned = { ...STANDING, leftShoulder: { x: 0.36, y: 0.2 }, rightShoulder: { x: 0.64, y: 0.2 }, leftHip: { x: 0.42, y: 0.52 }, rightHip: { x: 0.58, y: 0.52 } };
+  assert.equal(evaluateOnce(made.recipe, fakeObservation({ box, hidden, pose: turned })).instruction, 'hold');
+});

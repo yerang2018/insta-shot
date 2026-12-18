@@ -55,12 +55,12 @@ export const DEFAULT_GUIDANCE_CONFIG: GuidanceConfig = {
   minLandmarkConfidence: 0.4,
 };
 
-/** segments 몸의 여러 부위 길이, torso 몸통 길이, box 사람 틀 높이, box-width 사람 틀 너비, box-cut 위아래가 다 잘릴 만큼 가까움. */
-export type ScaleBasis = 'segments' | 'torso' | 'box' | 'box-width' | 'box-cut' | 'unknown';
+/** segments 몸의 여러 부위 길이, few 어깨너비처럼 덜 정확한 부위 몇 개, torso 몸통 길이, box 사람 틀 높이, box-width 사람 틀 너비, box-cut 위아래가 다 잘릴 만큼 가까움. */
+export type ScaleBasis = 'segments' | 'torso' | 'few' | 'box' | 'box-width' | 'box-cut' | 'unknown';
 
 /** 개발용 화면과 채점 결과에 적는 이름. */
 export const SCALE_BASIS_NAMES: Record<ScaleBasis, string> = {
-  segments: '몸 부위 길이', torso: '몸통 길이', box: '사람 틀 높이', 'box-width': '사람 틀 너비', 'box-cut': '위아래 잘림', unknown: '못 잼',
+  segments: '몸 부위 길이', torso: '몸통 길이', few: '부위 몇 개', box: '사람 틀 높이', 'box-width': '사람 틀 너비', 'box-cut': '위아래 잘림', unknown: '못 잼',
 };
 
 export type Measurement =
@@ -101,12 +101,14 @@ type Landmarks = Observation['landmarks'];
 
 /** 크기를 재는 자로 쓰는 부위. 양쪽 사진에서 모두 또렷한 것만 쓴다. */
 const RULERS: [PoseJoint, PoseJoint][] = [
-  ['leftShoulder', 'leftHip'], ['rightShoulder', 'rightHip'], ['leftShoulder', 'rightShoulder'], ['leftHip', 'rightHip'],
+  ['leftShoulder', 'leftHip'], ['rightShoulder', 'rightHip'],
   ['leftShoulder', 'leftElbow'], ['leftElbow', 'leftWrist'], ['rightShoulder', 'rightElbow'], ['rightElbow', 'rightWrist'],
   ['leftHip', 'leftKnee'], ['leftKnee', 'leftAnkle'], ['rightHip', 'rightKnee'], ['rightKnee', 'rightAnkle'],
 ];
+/** 어깨너비와 골반너비는 몸을 조금만 돌려도 좁아 보여서, 다른 자가 없을 때만 쓴다. */
+const WIDTH_RULERS: [PoseJoint, PoseJoint][] = [['leftShoulder', 'rightShoulder'], ['leftHip', 'rightHip']];
 /** 자가 이보다 적으면 팔 하나만 굽혀도 크기가 틀어져서 쓰지 않는다. */
-const MIN_RULERS = 4;
+const MIN_RULERS = 5;
 /** 레퍼런스에서 이보다 짧게 보이는 부위는 자로 쓰지 않는다(사진 높이의 2%). */
 const MIN_RULER_LENGTH = 0.02;
 const TORSO_JOINTS = ['leftShoulder', 'rightShoulder', 'leftHip', 'rightHip'] as const;
@@ -136,7 +138,7 @@ function lengthRatios(reference: Landmarks, live: Landmarks, rulers: [PoseJoint,
 
 /**
  * 지금 사람 크기 ÷ 레퍼런스 사람 크기. 믿을 만한 자부터 차례로 쓴다.
- * 몸 부위 여러 개 → 몸통 → 사람 틀 높이 → 사람 틀 너비 → 못 잼.
+ * 몸 부위 여러 개 → 몸통 → 사람 틀 높이 → 사람 틀 너비 → 남은 부위 몇 개 → 못 잼.
  * 사람 틀은 손에 든 물건이나 발밑 물건까지 들어가기도 해서 관절보다 덜 정확하다.
  */
 function sizeDifference(recipe: Recipe, live: Landmarks, person: NormalizedBox, config: GuidanceConfig): { ratio: number; basis: ScaleBasis } {
@@ -154,6 +156,8 @@ function sizeDifference(recipe: Recipe, live: Landmarks, person: NormalizedBox, 
   if (!now.left && !now.right && !before.left && !before.right) {
     return { ratio: person.width / recipe.subject.width, basis: 'box-width' };
   }
+  const few = [...all, ...lengthRatios(recipe.landmarks, live, WIDTH_RULERS, recipe.aspect, confidence)];
+  if (few.length > 0) return { ratio: median(few), basis: 'few' };
   // 레퍼런스에는 위아래 여백이 있는데 지금은 양쪽이 다 잘렸으면 너무 가까운 것이다.
   if (now.top && now.bottom && !before.top && !before.bottom) {
     return { ratio: Math.max(person.height / recipe.subject.height, 1 + config.scaleTolerance * 1.5), basis: 'box-cut' };

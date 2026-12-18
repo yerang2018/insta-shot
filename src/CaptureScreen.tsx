@@ -81,7 +81,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
   // --- 실시간 안내 ---
   const detector = useMemo(() => getPoseDetector(), []);
   const session = useMemo(() => recipe ? createGuidanceSession(recipe) : null, [recipe]);
-  const gravity = useRef({ x: 0, y: -1 });
+  const gravity = useRef({ x: 0, y: -1, z: 0 });
   /** 지금 들어오는 장면의 비율. 장면이 안 들어오면 null이고, 그때는 센서만으로 폰 방향을 정한다. */
   const lastAspect = useRef<number | null>(null);
   const lastRotation = useRef<ScreenRotation>(0);
@@ -89,19 +89,19 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
   const [shown, setShown] = useState<Shown | null>(null);
   const [limb, setLimb] = useState<LimbLine | null>(null);
   const [debugText, setDebugText] = useState<string | null>(null);
-  const live = useRef({ session, guiding, debugOn });
-  live.current = { session, guiding, debugOn };
+  const live = useRef({ session, guiding, debugOn, facing });
+  live.current = { session, guiding, debugOn, facing };
 
   useEffect(() => { session?.reset(); setShown(null); setLimb(null); setDebugText(null); }, [session, guiding]);
   useEffect(() => { lastAspect.current = null; }, [facing]);
 
   useEffect(() => {
     Accelerometer.setUpdateInterval(60);
-    const subscription = Accelerometer.addListener(({ x, y }) => {
+    const subscription = Accelerometer.addListener(({ x, y, z }) => {
       // 손떨림은 펴고 기울기만 남긴다.
       const before = gravity.current;
-      gravity.current = { x: before.x + 0.25 * (x - before.x), y: before.y + 0.25 * (y - before.y) };
-      const tilt = readTilt(gravity.current.x, gravity.current.y, lastAspect.current, lastRotation.current);
+      gravity.current = { x: before.x + 0.25 * (x - before.x), y: before.y + 0.25 * (y - before.y), z: before.z + 0.25 * (z - before.z) };
+      const tilt = readTilt(gravity.current.x, gravity.current.y, lastAspect.current, lastRotation.current, gravity.current.z);
       lastRotation.current = tilt.screenRotation;
       const aspect = lastAspect.current ?? (tilt.screenRotation === 90 || tilt.screenRotation === -90 ? 4 / 3 : 3 / 4);
       const roll = tilt.rollDegrees == null ? null : Math.round(tilt.rollDegrees * 2) / 2;
@@ -112,12 +112,14 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
   }, []);
 
   const onValues = useCallback((values: number[], timestamp: number) => {
+    // 앞 카메라로 바꾸는 순간 뒤늦게 들어온 뒤 카메라 장면은 버린다.
+    if (live.current.facing !== 'back') return;
     const observation = observationFromValues(values);
     if (!observation) return;
     lastAspect.current = observation.frameAspect;
     const { session: current, guiding: on, debugOn: debugging } = live.current;
     if (!current || !on) return;
-    const tilt = readTilt(gravity.current.x, gravity.current.y, observation.frameAspect, lastRotation.current);
+    const tilt = readTilt(gravity.current.x, gravity.current.y, observation.frameAspect, lastRotation.current, gravity.current.z);
     if (tilt.rollDegrees != null) observation.rollDegrees = tilt.rollDegrees;
     const output = current.update(observation, timestamp * 1000);
     setShown((old) => old?.phrase === output.phrase && old.ready === output.ready ? old : { phrase: output.phrase, ready: output.ready });
@@ -224,7 +226,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
       {hasPermission && device ? <Camera style={StyleSheet.absoluteFill} device={device} isActive outputs={outputs} zoom={switching ? undefined : activeZoom} resizeMode="cover"
         enableNativeTapToFocusGesture onConfigured={() => setConnectedId(device.id)}
         onStarted={() => setRunning(true)} onStopped={() => { setRunning(false); live.current.session?.reset(); setShown(null); setLimb(null); }}
-        onError={(error) => { console.warn('camera error', error.message); setNotice('카메라에 문제가 생겼어요. 뒤로 갔다가 다시 열어 주세요.'); }} />
+        onError={(error) => { console.warn('camera error', error.message); setConnectedId(null); setNotice('카메라에 문제가 생겼어요. 뒤로 갔다가 다시 열어 주세요.'); }} />
         : <View style={s.permission}>
           <Text style={s.permissionTitle}>{hasPermission ? '사용할 카메라를 찾지 못했어요' : '카메라를 허용해 주세요'}</Text>
           {!hasPermission && <Pressable accessibilityRole="button" onPress={() => { void (canRequestPermission ? requestPermission() : Linking.openSettings()); }} style={s.permissionButton}>
