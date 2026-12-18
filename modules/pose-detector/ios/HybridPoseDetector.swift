@@ -32,7 +32,7 @@ final class HybridPoseDetector: HybridPoseDetectorSpec {
     let isSideways = orientation == .left || orientation == .right
     let aspect = isSideways ? frame.height / frame.width : frame.width / frame.height
     let handler = VNImageRequestHandler(cmSampleBuffer: sampleBuffer, orientation: orientation, options: [:])
-    return try PoseReader.read(handler: handler, frameAspect: aspect, segmentation: .fast).values
+    return try PoseReader.read(handler: handler, frameAspect: aspect, segmentation: .balanced).values
   }
 
   func readPhoto(path: String) throws -> Promise<[Double]> {
