@@ -2,20 +2,34 @@
 
 Read AGENTS.md and COLLABORATION.md before changes. Continue this existing project; do not scaffold a replacement.
 
+## Target user and value
+- Primary audience: boyfriends taking photos of their girlfriends, especially people who find framing and posing difficult.
+- Value: make it easier to take a flattering, social-media-ready photo by following simple on-screen framing and movement guidance, without needing photography skills.
+- Keep guidance clear and encouraging; do not promise an identical result or a perfect shot every time.
+- Capture remains user-triggered; automatic shutter is not part of the product.
+
 ## Current product
 - Expo SDK 58 camera app; 1–10 references, local translucent reference overlay, capture/review/save, optional Gemini analysis and Live instructions.
 - Default: overlay visible, AI off. Overlay supports selection, opacity, pan/pinch, placement lock and temporary hide. It is display-only; captures come from CameraView and album save uses the capture URI.
 - Keep provider API keys in server/.env.local; setup:analysis creates independent local pairing/config files. Do not share .env files, photos, or local session notes.
 - Optional Live: phone -> local Node WebSocket gateway -> Gemini. About one snapshot per 1.2 s (gateway max 1 fps), refs once, one instruction at a time, 60-second sessions, six starts/hour/process. No microphone or audio playback; generated audio transcript becomes text. No automatic reconnect.
-- Cloud guidance still takes seconds. Native local ML remains planned, not implemented. Free API testing must respect the consent shown in the app; no billing changes authorized.
+- Cloud guidance still takes seconds. Native live coaching is not implemented. Free API testing must respect the consent shown in the app; no billing changes authorized.
 
 ## Recent fixes and evidence
+- Added VisionCamera 5.2.4 plus its Worklets/Nitro dependencies. User confirmed frame delivery on a physical iPhone; dimensions and pixel format were not recorded.
+- Added an iOS-only Nitro plugin using Apple's Vision framework to return 13 body joints with confidence values, capped at 10 analyzed frames per second. It now also detects an upper-body rectangle to distinguish a visible person from a missing pose. Processing stays on device; no camera frames are saved or uploaded.
+- Added a development-only **포즈 감지 테스트** screen with a yellow person box, green joint dots, and confidence. Normal camera capture remains on Expo Camera; this prototype does not compare poses with references or coach composition.
+- Added a standalone TypeScript pose comparator using normalized joint positions and person bounds. It reports pose similarity and one next action (framing direction, adjust pose, or hold), and withholds results when too few joints have confidence. Synthetic-coordinate tests cover placement/size, movement direction, pose mismatch, and missing/low-confidence data; it is not connected to reference-photo analysis or the camera UI yet.
+- For frames with a detected pose, the iOS plugin now derives body bounds from visible joints; the upper-body rectangle remains the fallback when no pose is found.
+- `npx expo prebuild --platform ios --no-install` succeeded. The iPhone 13 simulator build succeeded, and the diagnostic build is installed on the physical iPhone 13. An earlier upper-body test did not show pose landmarks, and the first screen could not distinguish person detection from pose detection; the updated diagnostic still needs a physical test.
+- Android inference is not implemented.
+- Latest verification: `npm run typecheck` passed; `npm test` passed (25 tests); `npx expo run:ios --device 'iPhone 13' --no-bundler` built and launched on the iPhone 13 simulator, with one Expo module visibility warning. No person was available, so live pose detection was not tested.
 - React sibling keys for overlay and Live are now distinct.
 - Explicit camera recovery button and Live control zIndex; scrollable consent dialog.
 - Gateway accepts same-target HTTP Origin for native LAN sockets; still requires pairing and rejects unrelated browser Origins. Sanitized end codes and numeric close codes only; no raw provider reasons/media/keys in logs.
 - User confirmed Live works after connection fixes; then reported distracting flicker.
 - Latest flicker changes: animateShutter=false, flash=off, shutter button no longer pulses opacity per sample; only completed AI instructions displayed, with reserved text height. Physical improvement remains unconfirmed. Still-photo sampling can cause device-specific preview interruptions.
-- Latest automated checks before collaboration work: typecheck and 20 tests passed. These do not prove phone gestures, saved-photo exclusion, touch handling or visual smoothness.
+- These checks do not prove physical pose detection, phone gestures, saved-photo exclusion, touch handling or visual smoothness.
 
 ## Collaboration
 - main is the agreed shared version. Use separate work branches and Pull Requests; never assume edits are automatically shared.

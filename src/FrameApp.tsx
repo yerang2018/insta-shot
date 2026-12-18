@@ -10,6 +10,7 @@ import { initialSession, MAX_REFERENCES, MIN_REFERENCES, sessionReducer } from '
 import AnalysisPanel from './AnalysisPanel';
 import LiveCoach from './LiveCoach';
 import ReferenceOverlay from './ReferenceOverlay';
+import VisionCameraProbe from './VisionCameraProbe';
 import type { AnalysisResult } from './domain/analysis';
 
 const c = { ink: '#262722', muted: '#777B70', paper: '#F7F6F0', line: '#DFE1D5', accent: '#C34D31', soft: '#EEEDE4' };
@@ -37,6 +38,7 @@ function FrameApp() {
   const [ready, setReady] = useState(false);
   const [cameraRevision, setCameraRevision] = useState(0);
   const [cameraError, setCameraError] = useState(false);
+  const [visionProbe, setVisionProbe] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sampling, setSampling] = useState(false);
   const [aiEnabled, setAiEnabled] = useState(false);
@@ -179,12 +181,14 @@ function FrameApp() {
         {screenTitle('레퍼런스처럼 찍기', `레퍼런스 ${references.length}장 · 겹쳐 보며 구도를 맞춰보세요`)}
         <View style={[s.cameraFrame, { flex: 1, aspectRatio: undefined }]}>
           {permission?.granted && !cameraError ? <>
-            <CameraView key={`camera-${facing}-${cameraRevision}`} ref={camera} style={StyleSheet.absoluteFill} facing={facing} mode="picture" mirror={false} flash="off" animateShutter={false} onCameraReady={() => setReady(true)}
-              onMountError={() => { setCameraError(true); setReady(false); setNotice('카메라를 열지 못했어요. 다른 카메라 앱을 닫고 다시 시도해 주세요.'); }} />
-            {grid && <View pointerEvents="none" style={StyleSheet.absoluteFill}><View style={[s.vGuide, { left: '33.333%' }]} /><View style={[s.vGuide, { left: '66.667%' }]} /><View style={[s.hGuide, { top: '33.333%' }]} /><View style={[s.hGuide, { top: '66.667%' }]} /></View>}
-            <ReferenceOverlay key={JSON.stringify(['reference-overlay', facing, references.map(p => p.uri)])} references={references} />
-            {aiEnabled && <LiveCoach key={JSON.stringify(['live-coach', facing, references.map(p => p.uri)])} references={references} capture={capturePreview} ready={ready && !cameraError}
-              onRetryCamera={() => { setReady(false); setCameraRevision(n => n + 1); }} />}
+            {visionProbe ? <VisionCameraProbe onClose={() => setVisionProbe(false)} /> : <>
+              <CameraView key={`camera-${facing}-${cameraRevision}`} ref={camera} style={StyleSheet.absoluteFill} facing={facing} mode="picture" mirror={false} flash="off" animateShutter={false} onCameraReady={() => setReady(true)}
+                onMountError={() => { setCameraError(true); setReady(false); setNotice('카메라를 열지 못했어요. 다른 카메라 앱을 닫고 다시 시도해 주세요.'); }} />
+              {grid && <View pointerEvents="none" style={StyleSheet.absoluteFill}><View style={[s.vGuide, { left: '33.333%' }]} /><View style={[s.vGuide, { left: '66.667%' }]} /><View style={[s.hGuide, { top: '33.333%' }]} /><View style={[s.hGuide, { top: '66.667%' }]} /></View>}
+              <ReferenceOverlay key={JSON.stringify(['reference-overlay', facing, references.map(p => p.uri)])} references={references} />
+              {aiEnabled && <LiveCoach key={JSON.stringify(['live-coach', facing, references.map(p => p.uri)])} references={references} capture={capturePreview} ready={ready && !cameraError}
+                onRetryCamera={() => { setReady(false); setCameraRevision(n => n + 1); }} />}
+            </>}
           </> : <View style={s.permissionPanel}>
             <Text style={s.permissionIcon}>◎</Text><Text style={s.permissionTitle}>{cameraError ? '카메라를 다시 열어주세요' : '카메라로 장소를 담아주세요'}</Text>
             <Text style={s.permissionDescription}>{cameraError ? '이전 화면으로 돌아간 뒤\n현장 촬영을 다시 열어주세요.' : '카메라 접근을 허용하면\n현재 장소의 사진을 찍을 수 있어요.'}</Text>
@@ -195,6 +199,7 @@ function FrameApp() {
           <Pressable accessibilityRole="button" accessibilityLabel={grid ? '격자 끄기' : '격자 켜기'} onPress={() => setGrid(!grid)} style={s.control}><Text style={s.controlText}>{grid ? '격자 켜짐' : '격자 꺼짐'}</Text></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={aiEnabled ? 'AI 안내 끄기' : 'AI 안내 켜기'} onPress={() => setAiEnabled(!aiEnabled)} style={s.control}><Text style={s.controlText}>{aiEnabled ? 'AI 안내 끄기' : 'AI 안내 켜기'}</Text></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="전면 후면 카메라 전환" disabled={busy || sampling || !permission?.granted || cameraError} onPress={() => { setReady(false); setFacing(facing === 'back' ? 'front' : 'back'); }} style={s.control}><Text style={s.controlText}>↻  전환</Text></Pressable>
+          {__DEV__ && <Pressable accessibilityRole="button" accessibilityLabel="온디바이스 포즈 감지 테스트" onPress={() => setVisionProbe(true)} style={s.control}><Text style={s.controlText}>포즈 감지 테스트</Text></Pressable>}
         </View>
       </View>}
 
