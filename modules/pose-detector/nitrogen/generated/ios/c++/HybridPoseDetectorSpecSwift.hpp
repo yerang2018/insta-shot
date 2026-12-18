@@ -18,6 +18,8 @@ namespace margelo::nitro::camera { class HybridFrameSpec; }
 #include <vector>
 #include <memory>
 #include <VisionCamera/HybridFrameSpec.hpp>
+#include <NitroModules/Promise.hpp>
+#include <string>
 
 #include "PoseDetector-Swift-Cxx-Umbrella.hpp"
 
@@ -65,12 +67,20 @@ namespace margelo::nitro::instashot::pose {
 
   public:
     // Properties
-
+    
 
   public:
     // Methods
     inline std::vector<double> detectPose(const std::shared_ptr<margelo::nitro::camera::HybridFrameSpec>& frame) override {
       auto __result = _swiftPart.detectPose(frame);
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline std::shared_ptr<Promise<std::vector<double>>> readPhoto(const std::string& path) override {
+      auto __result = _swiftPart.readPhoto(path);
       if (__result.hasError()) [[unlikely]] {
         std::rethrow_exception(__result.error());
       }

@@ -116,6 +116,11 @@ function segment(landmarks: Landmarks, limb: LimbName, minConfidence: number): [
   return start && end ? [start, end] : null;
 }
 
+/** 화면에서 그 부위를 선으로 강조할 때 쓰는 시작점과 끝점. 또렷하게 안 보이면 null. */
+export function limbLine(landmarks: Landmarks, limb: LimbName): [Vector, Vector] | null {
+  return segment(landmarks, limb, MIN_LANDMARK_CONFIDENCE);
+}
+
 /** 부위가 뻗은 방향(도). 가로 좌표에 사진 비율을 곱해 세로와 같은 단위로 맞춘다. */
 function direction(points: [Vector, Vector], aspect: number): number | null {
   const dx = (points[1].x - points[0].x) * aspect;

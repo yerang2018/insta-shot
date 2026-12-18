@@ -8,7 +8,7 @@ export type Photo = {
   height: number;
 };
 
-export type Stage = 'references' | 'camera' | 'review';
+export type Stage = 'references' | 'check' | 'camera' | 'review';
 export type Session = {
   references: Photo[];
   scene: Photo | null;
@@ -24,6 +24,7 @@ export const initialSession: Session = {
 export type Action =
   | { type: 'add'; photos: Photo[] }
   | { type: 'remove'; id: string }
+  | { type: 'open-check' }
   | { type: 'open-camera' }
   | { type: 'captured'; photo: Photo }
   | { type: 'back' }
@@ -57,6 +58,8 @@ export function sessionReducer(state: Session, action: Action): Session {
         stage: references.length < MIN_REFERENCES ? 'references' : state.stage,
       };
     }
+    case 'open-check':
+      return state.references.length >= MIN_REFERENCES ? { ...state, stage: 'check' } : state;
     case 'open-camera':
       return state.references.length >= MIN_REFERENCES ? { ...state, stage: 'camera' } : state;
     case 'captured':
@@ -71,11 +74,9 @@ export function sessionReducer(state: Session, action: Action): Session {
     case 'back':
       return {
         ...state,
-        stage: state.stage === 'review'
-          ? 'references'
-          : state.stage === 'camera' && state.scene
-            ? 'review'
-            : 'references',
+        stage: state.stage === 'camera'
+          ? state.scene ? 'review' : 'check'
+          : 'references',
       };
     case 'reset':
       return { references: [], scene: null, stage: 'references' };

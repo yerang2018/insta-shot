@@ -15,10 +15,12 @@ namespace margelo::nitro::instashot::pose { class HybridPoseDetectorSpec; }
 
 // Include C++ defined types
 #include "HybridPoseDetectorSpec.hpp"
+#include <NitroModules/Promise.hpp>
 #include <NitroModules/Result.hpp>
 #include <VisionCamera/HybridFrameSpec.hpp>
 #include <exception>
 #include <memory>
+#include <string>
 #include <vector>
 
 // C++ helpers for Swift

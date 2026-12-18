@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { comparePoses } from './pose-comparison.ts';
-import { compareLimbs } from './pose-limbs.ts';
+import { compareLimbs, limbLine } from './pose-limbs.ts';
 import { ARMS_UP, fakeObservation, STANDING } from './test-observations.ts';
 
 const BOX = { x: 0.3, y: 0.1, width: 0.4, height: 0.8 };
@@ -196,4 +196,11 @@ test('몸이 기운 방향은 화면 기준 왼쪽 오른쪽으로 알려 준다
   assert.equal(leaningLeft.status, 'compared');
   if (leaningLeft.status !== 'compared') return;
   assert.equal(leaningLeft.limbs.find((item) => item.limb === 'torso')?.adjustment, 'lean-left');
+});
+
+test('강조할 부위의 시작점과 끝점을 돌려주고, 안 보이면 그리지 않는다', () => {
+  const landmarks = { leftShoulder: { x: 0.4, y: 0.3, confidence: 0.9 }, leftElbow: { x: 0.35, y: 0.45, confidence: 0.9 } };
+  const line = limbLine(landmarks, 'leftUpperArm');
+  assert.deepEqual(line?.map(({ x, y }) => [x, y]), [[0.4, 0.3], [0.35, 0.45]]);
+  assert.equal(limbLine(landmarks, 'leftForearm'), null);
 });

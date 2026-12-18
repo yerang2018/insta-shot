@@ -19,6 +19,8 @@ namespace margelo::nitro::camera { class HybridFrameSpec; }
 #include <vector>
 #include <memory>
 #include <VisionCamera/HybridFrameSpec.hpp>
+#include <NitroModules/Promise.hpp>
+#include <string>
 
 namespace margelo::nitro::instashot::pose {
 
@@ -47,11 +49,12 @@ namespace margelo::nitro::instashot::pose {
 
     public:
       // Properties
-
+      
 
     public:
       // Methods
       virtual std::vector<double> detectPose(const std::shared_ptr<margelo::nitro::camera::HybridFrameSpec>& frame) = 0;
+      virtual std::shared_ptr<Promise<std::vector<double>>> readPhoto(const std::string& path) = 0;
 
     protected:
       // Hybrid Setup

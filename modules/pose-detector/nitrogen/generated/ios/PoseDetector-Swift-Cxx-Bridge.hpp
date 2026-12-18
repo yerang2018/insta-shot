@@ -21,9 +21,12 @@ namespace PoseDetector { class HybridPoseDetectorSpec_cxx; }
 
 // Include C++ defined types
 #include "HybridPoseDetectorSpec.hpp"
+#include <NitroModules/Promise.hpp>
+#include <NitroModules/PromiseHolder.hpp>
 #include <NitroModules/Result.hpp>
 #include <VisionCamera/HybridFrameSpec.hpp>
 #include <exception>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -43,7 +46,7 @@ namespace margelo::nitro::instashot::pose::bridge::swift {
     vector.reserve(size);
     return vector;
   }
-
+  
   // pragma MARK: std::shared_ptr<margelo::nitro::camera::HybridFrameSpec>
   /**
    * Specialized version of `std::shared_ptr<margelo::nitro::camera::HybridFrameSpec>`.
@@ -51,11 +54,67 @@ namespace margelo::nitro::instashot::pose::bridge::swift {
   using std__shared_ptr_margelo__nitro__camera__HybridFrameSpec_ = std::shared_ptr<margelo::nitro::camera::HybridFrameSpec>;
   std::shared_ptr<margelo::nitro::camera::HybridFrameSpec> create_std__shared_ptr_margelo__nitro__camera__HybridFrameSpec_(void* NON_NULL swiftUnsafePointer) noexcept;
   void* NON_NULL get_std__shared_ptr_margelo__nitro__camera__HybridFrameSpec_(std__shared_ptr_margelo__nitro__camera__HybridFrameSpec_ cppType);
-
+  
   // pragma MARK: std::weak_ptr<margelo::nitro::camera::HybridFrameSpec>
   using std__weak_ptr_margelo__nitro__camera__HybridFrameSpec_ = std::weak_ptr<margelo::nitro::camera::HybridFrameSpec>;
   inline std__weak_ptr_margelo__nitro__camera__HybridFrameSpec_ weakify_std__shared_ptr_margelo__nitro__camera__HybridFrameSpec_(const std::shared_ptr<margelo::nitro::camera::HybridFrameSpec>& strong) noexcept { return strong; }
-
+  
+  // pragma MARK: std::shared_ptr<Promise<std::vector<double>>>
+  /**
+   * Specialized version of `std::shared_ptr<Promise<std::vector<double>>>`.
+   */
+  using std__shared_ptr_Promise_std__vector_double___ = std::shared_ptr<Promise<std::vector<double>>>;
+  inline std::shared_ptr<Promise<std::vector<double>>> create_std__shared_ptr_Promise_std__vector_double___() noexcept {
+    return Promise<std::vector<double>>::create();
+  }
+  inline PromiseHolder<std::vector<double>> wrap_std__shared_ptr_Promise_std__vector_double___(std::shared_ptr<Promise<std::vector<double>>> promise) noexcept {
+    return PromiseHolder<std::vector<double>>(std::move(promise));
+  }
+  
+  // pragma MARK: std::function<void(const std::vector<double>& /* result */)>
+  /**
+   * Specialized version of `std::function<void(const std::vector<double>&)>`.
+   */
+  using Func_void_std__vector_double_ = std::function<void(const std::vector<double>& /* result */)>;
+  /**
+   * Wrapper class for a `std::function<void(const std::vector<double>& / * result * /)>`, this can be used from Swift.
+   */
+  class Func_void_std__vector_double__Wrapper final {
+  public:
+    explicit Func_void_std__vector_double__Wrapper(std::function<void(const std::vector<double>& /* result */)>&& func): _function(std::make_unique<std::function<void(const std::vector<double>& /* result */)>>(std::move(func))) {}
+    inline void call(std::vector<double> result) const noexcept {
+      _function->operator()(result);
+    }
+  private:
+    std::unique_ptr<std::function<void(const std::vector<double>& /* result */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_std__vector_double_ create_Func_void_std__vector_double_(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_std__vector_double__Wrapper wrap_Func_void_std__vector_double_(Func_void_std__vector_double_ value) noexcept {
+    return Func_void_std__vector_double__Wrapper(std::move(value));
+  }
+  
+  // pragma MARK: std::function<void(const std::exception_ptr& /* error */)>
+  /**
+   * Specialized version of `std::function<void(const std::exception_ptr&)>`.
+   */
+  using Func_void_std__exception_ptr = std::function<void(const std::exception_ptr& /* error */)>;
+  /**
+   * Wrapper class for a `std::function<void(const std::exception_ptr& / * error * /)>`, this can be used from Swift.
+   */
+  class Func_void_std__exception_ptr_Wrapper final {
+  public:
+    explicit Func_void_std__exception_ptr_Wrapper(std::function<void(const std::exception_ptr& /* error */)>&& func): _function(std::make_unique<std::function<void(const std::exception_ptr& /* error */)>>(std::move(func))) {}
+    inline void call(std::exception_ptr error) const noexcept {
+      _function->operator()(error);
+    }
+  private:
+    std::unique_ptr<std::function<void(const std::exception_ptr& /* error */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_std__exception_ptr create_Func_void_std__exception_ptr(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_std__exception_ptr_Wrapper wrap_Func_void_std__exception_ptr(Func_void_std__exception_ptr value) noexcept {
+    return Func_void_std__exception_ptr_Wrapper(std::move(value));
+  }
+  
   // pragma MARK: std::shared_ptr<HybridPoseDetectorSpec>
   /**
    * Specialized version of `std::shared_ptr<HybridPoseDetectorSpec>`.
@@ -63,11 +122,11 @@ namespace margelo::nitro::instashot::pose::bridge::swift {
   using std__shared_ptr_HybridPoseDetectorSpec_ = std::shared_ptr<HybridPoseDetectorSpec>;
   std::shared_ptr<HybridPoseDetectorSpec> create_std__shared_ptr_HybridPoseDetectorSpec_(void* NON_NULL swiftUnsafePointer) noexcept;
   void* NON_NULL get_std__shared_ptr_HybridPoseDetectorSpec_(std__shared_ptr_HybridPoseDetectorSpec_ cppType);
-
+  
   // pragma MARK: std::weak_ptr<HybridPoseDetectorSpec>
   using std__weak_ptr_HybridPoseDetectorSpec_ = std::weak_ptr<HybridPoseDetectorSpec>;
   inline std__weak_ptr_HybridPoseDetectorSpec_ weakify_std__shared_ptr_HybridPoseDetectorSpec_(const std::shared_ptr<HybridPoseDetectorSpec>& strong) noexcept { return strong; }
-
+  
   // pragma MARK: Result<std::vector<double>>
   using Result_std__vector_double__ = Result<std::vector<double>>;
   inline Result_std__vector_double__ create_Result_std__vector_double__(const std::vector<double>& value) noexcept {
@@ -75,6 +134,15 @@ namespace margelo::nitro::instashot::pose::bridge::swift {
   }
   inline Result_std__vector_double__ create_Result_std__vector_double__(const std::exception_ptr& error) noexcept {
     return Result<std::vector<double>>::withError(error);
+  }
+  
+  // pragma MARK: Result<std::shared_ptr<Promise<std::vector<double>>>>
+  using Result_std__shared_ptr_Promise_std__vector_double____ = Result<std::shared_ptr<Promise<std::vector<double>>>>;
+  inline Result_std__shared_ptr_Promise_std__vector_double____ create_Result_std__shared_ptr_Promise_std__vector_double____(const std::shared_ptr<Promise<std::vector<double>>>& value) noexcept {
+    return Result<std::shared_ptr<Promise<std::vector<double>>>>::withValue(value);
+  }
+  inline Result_std__shared_ptr_Promise_std__vector_double____ create_Result_std__shared_ptr_Promise_std__vector_double____(const std::exception_ptr& error) noexcept {
+    return Result<std::shared_ptr<Promise<std::vector<double>>>>::withError(error);
   }
 
 } // namespace margelo::nitro::instashot::pose::bridge::swift

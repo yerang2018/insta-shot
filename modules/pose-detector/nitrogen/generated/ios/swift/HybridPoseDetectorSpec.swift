@@ -11,10 +11,11 @@ import NitroModules
 /// See ``HybridPoseDetectorSpec``
 public protocol HybridPoseDetectorSpec_protocol: HybridObject {
   // Properties
-
+  
 
   // Methods
   func detectPose(frame: (any HybridFrameSpec)) throws -> [Double]
+  func readPhoto(path: String) throws -> Promise<[Double]>
 }
 
 public extension HybridPoseDetectorSpec_protocol {

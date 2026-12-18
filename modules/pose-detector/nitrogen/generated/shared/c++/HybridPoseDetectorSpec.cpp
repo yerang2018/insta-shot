@@ -15,6 +15,7 @@ namespace margelo::nitro::instashot::pose {
     // load custom methods/properties
     registerHybrids(this, [](Prototype& prototype) {
       prototype.registerHybridMethod("detectPose", &HybridPoseDetectorSpec::detectPose);
+      prototype.registerHybridMethod("readPhoto", &HybridPoseDetectorSpec::readPhoto);
     });
   }
 

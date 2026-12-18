@@ -37,6 +37,28 @@ export function phraseFor(instruction: InstructionId, strength: Strength = 'smal
   return (strength === 'large' ? STRONG_PHRASES[instruction] : undefined) ?? PHRASES[instruction];
 }
 
+/** 레퍼런스 확인 화면과 촬영 화면의 상태 문장. */
+export const READING_PHRASES = {
+  reading: '사진을 읽고 있어요',
+  ready: '사람을 찾았어요. 테두리와 점이 맞는지 봐 주세요',
+  'no-person': '사진에서 사람을 못 찾았어요. 사람이 크고 또렷하게 나온 사진으로 바꿔 주세요',
+  'person-too-small': '사람이 너무 작게 나왔어요. 조금 더 크게 나온 사진으로 바꿔 주세요',
+  'invalid-frame': '사진을 읽지 못했어요. 다른 사진으로 해 주세요',
+  failed: '사진을 읽지 못했어요. 다른 사진으로 해 주세요',
+  unsupported: '실시간 안내는 아직 아이폰에서만 돼요',
+} as const;
+
+/** 촬영 화면의 레퍼런스 창에서, 사진을 제대로 읽었을 때. */
+export const FOLLOWING_PHRASE = '이 사진에 맞춰 안내하고 있어요';
+
+export const CROP_PHRASES = {
+  'full-body': '전신',
+  'knee-up': '무릎 위',
+  'waist-up': '허리 위',
+  'chest-up': '가슴 위',
+  unknown: '관절이 잘 안 보임',
+} as const;
+
 /**
  * 포즈 안내 문장. 어느 부위를 어떻게 해야 하는지까지 알려 준다.
  * {쪽} 자리에는 아래 SIDE_WORDS의 "화면 왼쪽"이나 "화면 오른쪽"이 들어간다.
