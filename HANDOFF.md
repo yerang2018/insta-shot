@@ -1,6 +1,21 @@
 # Development handoff
 
-Read AGENTS.md and COLLABORATION.md before changes. Continue this existing project; do not scaffold a replacement.
+Read DESIGN.md (Korean blueprint, source of truth), then AGENTS.md, before changes. Continue this existing project; do not scaffold a replacement.
+
+## 2026-12-19 design reset and guidance core (Claude, cloud session, no phone or Mac)
+- The user re-planned the app in an interview. Priority 1: reference-based live feedback computed on device. Priority 2: per-place popular composition ranking. Gemini is not used while shooting; the existing Gemini code stays in place, switched off. See DESIGN.md.
+- New pure TypeScript modules in `src/domain` (no native code, no UI wiring yet):
+  - `observation.ts`: the `Observation` format the native "eye" must return for both a reference photo and live frames, plus guide-frame projection so a 4:5 reference can be compared inside a 3:4 or 9:16 camera frame.
+  - `recipe.ts`: turns a reference `Observation` into a numeric `Recipe` (aspect, person box, crop kind, torso length, anchors, landmarks, optional label/place). No image is stored.
+  - `pose-limbs.ts`: pose score from limb directions (angles). Replaces the position-based score in `pose-comparison.ts` for guidance, because that score rated arms-raised versus arms-down at 92. `pose-comparison.ts` is kept for its types and existing tests.
+  - `guidance.ts`: measures recipe versus live differences and picks one instruction in priority order (distance, horizontal, vertical, roll, pose). Thresholds live in `DEFAULT_GUIDANCE_CONFIG` and are provisional.
+  - `guidance-session.ts`: stabiliser for live use (smoothing, switch delay, ready delay, lost-person grace, hysteresis). Timings in `DEFAULT_SESSION_TIMING`, also provisional.
+  - `phrases.ts`: every on-screen sentence in one file for the user to edit. Tone not decided yet.
+  - `answer-sheet.ts` + `scripts/answer-sheet-files.ts` + `scripts/grade-answer-sheet.ts` (`npm run grade`): grades the user's pass/fail-labelled photo folders against the rules. It reads `Observation` JSON placed next to each photo.
+- Verified here: `npm run typecheck` passed; `npm test` passed (88 tests, 63 of them new). All new tests use synthetic coordinates. A Metro iOS bundle (`npx expo export --platform ios`) built with the new modules temporarily imported from `index.ts`, so their explicit `.ts` sibling imports resolve in the app bundle; the temporary import was removed.
+- Not verified: nothing new has run on an iPhone, on a Mac, or against a real photo. No real `Observation` has been produced yet.
+- Not built yet (needs the Mac): a Swift entry point that reads one still image and returns an `Observation` with a full-body person box; a macOS command-line extractor that writes that JSON next to answer-sheet photos; switching the capture screen to VisionCamera; the reference-check screen; the overlay UI (target box, one-line instruction, green state, haptics); roll from the motion sensor. The current Swift plugin returns a joint-derived box and a flat number array, so it needs a small adapter to the `Observation` shape.
+- The answer-sheet folder (`시험지/`) is git-ignored because it holds photos of people.
 
 ## Target user and value
 - Primary audience: boyfriends taking photos of their girlfriends, especially people who find framing and posing difficult.

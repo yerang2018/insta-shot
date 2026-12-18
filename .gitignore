@@ -26,3 +26,7 @@ screenshots/
 *.jks
 /ios/
 /android/
+
+# 정답 시험지: 사람 얼굴이 나온 사진과 그 사진을 읽은 숫자. GitHub에 올리지 않는다.
+시험지/
+answer-sheet/

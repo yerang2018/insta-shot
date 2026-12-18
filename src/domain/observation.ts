@@ -1,0 +1,101 @@
+import type { NormalizedBox, NormalizedPoint, PoseJoint } from './pose-comparison.ts';
+
+/**
+ * 관측값: "눈"(폰 안 AI)이 사진 한 장 또는 카메라 한 장면에서 읽어 낸 값.
+ * 좌표는 모두 0~1이고 왼쪽 위가 (0, 0)이다. 레퍼런스 사진과 실시간 카메라가 같은 형식을 쓴다.
+ */
+export type Observation = {
+  /** 장면의 가로 ÷ 세로 (세로 사진 3:4는 0.75). */
+  frameAspect: number;
+  /** 사람 전체를 감싼 틀. 사람을 못 찾았으면 null. */
+  person: NormalizedBox | null;
+  /** 관절 점. 못 찾은 관절은 빠져 있다. */
+  landmarks: Partial<Record<PoseJoint, NormalizedPoint>>;
+  /**
+   * 폰이 좌우로 기울어진 각도(도). 기울기 센서 값이라 사진에서는 알 수 없다.
+   * 양수는 폰 윗부분이 오른쪽으로(시계 방향) 기운 상태.
+   */
+  rollDegrees?: number;
+};
+
+/** 사람 틀이 비교 틀의 어느 가장자리에 닿았는지(= 그쪽으로 몸이 잘렸는지). */
+export type EdgeContact = { top: boolean; bottom: boolean; left: boolean; right: boolean };
+
+export type ProjectedObservation = Observation & { edges: EdgeContact };
+
+const EDGE_MARGIN = 0.01;
+const MIN_BOX_SIZE = 0.01;
+
+export function isUsableAspect(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+export function isUsableBox(box: NormalizedBox | null | undefined): box is NormalizedBox {
+  return box != null
+    && [box.x, box.y, box.width, box.height].every(Number.isFinite)
+    && box.width > 0
+    && box.height > 0;
+}
+
+/**
+ * 장면 안에서 목표 비율(레퍼런스 비율)을 가진 가장 큰 가운데 틀을 구한다.
+ * 레퍼런스가 4:5인데 카메라가 3:4면, 위아래를 조금 잘라 낸 틀 안에서만 비교한다.
+ */
+export function fitGuideFrame(frameAspect: number, targetAspect: number): NormalizedBox {
+  if (!isUsableAspect(frameAspect) || !isUsableAspect(targetAspect)) {
+    return { x: 0, y: 0, width: 1, height: 1 };
+  }
+  if (targetAspect < frameAspect) {
+    const width = targetAspect / frameAspect;
+    return { x: (1 - width) / 2, y: 0, width, height: 1 };
+  }
+  const height = frameAspect / targetAspect;
+  return { x: 0, y: (1 - height) / 2, width: 1, height };
+}
+
+/** 관측값을 비교 틀 기준 좌표로 옮긴다. 틀 밖으로 나간 관절은 버리고, 사람 틀은 잘라 낸다. */
+export function projectIntoGuide(observation: Observation, targetAspect: number): ProjectedObservation {
+  const guide = fitGuideFrame(observation.frameAspect, targetAspect);
+  const toGuideX = (x: number) => (x - guide.x) / guide.width;
+  const toGuideY = (y: number) => (y - guide.y) / guide.height;
+
+  const landmarks: Observation['landmarks'] = {};
+  for (const [joint, point] of Object.entries(observation.landmarks) as [PoseJoint, NormalizedPoint | undefined][]) {
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
+    const x = toGuideX(point.x);
+    const y = toGuideY(point.y);
+    if (x < 0 || x > 1 || y < 0 || y > 1) continue;
+    landmarks[joint] = { x, y, confidence: point.confidence };
+  }
+
+  let person: NormalizedBox | null = null;
+  const edges: EdgeContact = { top: false, bottom: false, left: false, right: false };
+  if (isUsableBox(observation.person)) {
+    const rawLeft = toGuideX(observation.person.x);
+    const rawTop = toGuideY(observation.person.y);
+    const rawRight = toGuideX(observation.person.x + observation.person.width);
+    const rawBottom = toGuideY(observation.person.y + observation.person.height);
+    const left = Math.max(0, rawLeft);
+    const top = Math.max(0, rawTop);
+    const right = Math.min(1, rawRight);
+    const bottom = Math.min(1, rawBottom);
+    if (right - left >= MIN_BOX_SIZE && bottom - top >= MIN_BOX_SIZE) {
+      person = { x: left, y: top, width: Math.min(right - left, 1 - left), height: Math.min(bottom - top, 1 - top) };
+      edges.left = rawLeft <= EDGE_MARGIN;
+      edges.top = rawTop <= EDGE_MARGIN;
+      edges.right = rawRight >= 1 - EDGE_MARGIN;
+      edges.bottom = rawBottom >= 1 - EDGE_MARGIN;
+    }
+  }
+
+  const projected: ProjectedObservation = {
+    frameAspect: isUsableAspect(targetAspect) ? targetAspect : observation.frameAspect,
+    person,
+    landmarks,
+    edges,
+  };
+  if (typeof observation.rollDegrees === 'number' && Number.isFinite(observation.rollDegrees)) {
+    projected.rollDegrees = observation.rollDegrees;
+  }
+  return projected;
+}

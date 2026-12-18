@@ -39,7 +39,8 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/domain/*.test.ts server/*.test.ts",
+    "test": "node --experimental-strip-types --test src/domain/*.test.ts server/*.test.ts scripts/*.test.ts",
+    "grade": "node --experimental-strip-types scripts/grade-answer-sheet.ts",
     "codegen:pose": "npm --prefix modules/pose-detector run codegen",
     "setup:analysis": "node scripts/setup-analysis.mjs",
     "server": "node --experimental-strip-types --env-file=.env.local --env-file-if-exists=server/.env.local server/index.ts"
