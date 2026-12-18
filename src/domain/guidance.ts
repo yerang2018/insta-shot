@@ -1,5 +1,5 @@
 import type { NormalizedBox, PoseAction, PoseJoint } from './pose-comparison.ts';
-import { projectIntoGuide, type Observation } from './observation.ts';
+import { projectIntoGuide, type Observation, type ProjectedObservation } from './observation.ts';
 import { compareLimbs, type LimbFocus } from './pose-limbs.ts';
 import {
   classifyCrop,
@@ -139,7 +139,8 @@ function lengthRatios(reference: Landmarks, live: Landmarks, rulers: [PoseJoint,
  * 몸 부위 여러 개 → 몸통 → 사람 틀 높이 → 사람 틀 너비 → 못 잼.
  * 사람 틀은 손에 든 물건이나 발밑 물건까지 들어가기도 해서 관절보다 덜 정확하다.
  */
-function sizeDifference(recipe: Recipe, live: Landmarks, person: NormalizedBox, config: GuidanceConfig): { ratio: number; basis: ScaleBasis } {
+function sizeDifference(recipe: Recipe, view: ProjectedObservation, person: NormalizedBox, config: GuidanceConfig): { ratio: number; basis: ScaleBasis } {
+  const live = view.landmarks;
   const confidence = config.minLandmarkConfidence;
   const all = lengthRatios(recipe.landmarks, live, RULERS, recipe.aspect, confidence);
   if (all.length >= MIN_RULERS) return { ratio: median(all), basis: 'segments' };
@@ -147,12 +148,17 @@ function sizeDifference(recipe: Recipe, live: Landmarks, person: NormalizedBox, 
   if (torso.length > 0) return { ratio: average(torso), basis: 'torso' };
 
   // 화면에 잘린 틀은 가까이 가도 더 커지지 않아서 자가 될 수 없다.
+  // 지금 화면 쪽은 비교 틀이 아니라 카메라 장면 가장자리에서 잘렸는지를 본다. 카메라는 비교 틀보다 넓게 보기 때문에,
+  // 비교 틀 밖으로 조금 나간 머리나 발도 카메라에는 다 보인다.
   const now = cutSides(person), before = cutSides(recipe.subject);
-  if (!now.top && !now.bottom && !before.top && !before.bottom) {
-    return { ratio: person.height / recipe.subject.height, basis: 'box' };
+  const fullHeight = view.fullPersonHeight ?? person.height, fullWidth = view.fullPersonWidth ?? person.width;
+  if (!view.clippedVertically && !before.top && !before.bottom) {
+    return { ratio: fullHeight / recipe.subject.height, basis: 'box' };
   }
-  if (!now.left && !now.right && !before.left && !before.right) {
-    return { ratio: person.width / recipe.subject.width, basis: 'box-width' };
+  if (!before.left && !before.right) {
+    const ratio = fullWidth / recipe.subject.width;
+    // 양옆까지 잘렸으면 보이는 너비는 실제보다 좁다. 그래도 레퍼런스보다 넓다면 "더 가깝다"는 것은 확실하다.
+    if (!view.clippedHorizontally || ratio > 1) return { ratio, basis: 'box-width' };
   }
   // 레퍼런스에는 위아래 여백이 있는데 지금은 양쪽이 다 잘렸으면 너무 가까운 것이다.
   if (now.top && now.bottom && !before.top && !before.bottom) {
@@ -172,6 +178,7 @@ function cutSides(box: NormalizedBox) {
  * 어깨도 골반도 안 보이면 가로는 사람 틀 가운데, 세로는 코(없으면 사람 틀 윗변)로 잰다.
  */
 function positionDifference(recipe: Recipe, live: Landmarks, person: NormalizedBox, confidence: number) {
+  // person은 비교 틀에 맞춰 자르기 전의 사람 틀이다. 잘라 낸 틀은 머리가 틀 위로 나가도 0에서 멈춰서 "카메라를 위로"를 못 낸다.
   const shifts = TORSO_JOINTS.flatMap((name) => {
     const before = recipe.landmarks[name], now = live[name];
     return confidentPoint(before, confidence) && confidentPoint(now, confidence) ? [{ name, x: now.x - before.x, y: now.y - before.y }] : [];
@@ -201,8 +208,8 @@ export function measure(
   const confidence = config.minLandmarkConfidence;
   const liveCrop = classifyCrop(live.landmarks, confidence);
 
-  const size = sizeDifference(recipe, live.landmarks, live.person, config);
-  const position = positionDifference(recipe, live.landmarks, live.person, confidence);
+  const size = sizeDifference(recipe, live, live.person, config);
+  const position = positionDifference(recipe, live.landmarks, live.fullPerson ?? live.person, confidence);
 
   const rollOffset = typeof live.rollDegrees === 'number' ? live.rollDegrees - recipe.rollDegrees : null;
 
