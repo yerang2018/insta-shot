@@ -220,6 +220,8 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
   const pill = { height: width * 0.08, thumb: width * 0.058, lens: width * 0.088 };
   // 알약은 카메라 화면 바로 위에 뜬다. 위 띠가 좁은 폰에서는 상태 표시줄 아래로 내린다.
   const pillTop = Math.max(insets.top + 2, previewTop - width * 0.153);
+  // 그림처럼 1배가 늘 화면 한가운데 온다. 나머지 배율은 그 양옆에 선다.
+  const lensShift = ((lenses.length - 1) / 2 - Math.max(0, lenses.findIndex((lens) => lens.label === '1'))) * pill.lens;
   const iconTurn = { transform: [{ rotate: `${scene.rotation}deg` }] };
   const phrase = facing === 'front' ? null
     : guiding ? shown?.phrase ?? null
@@ -247,7 +249,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
       {countdown != null && <View pointerEvents="none" style={s.countdownArea}><Text style={[s.countdown, iconTurn]}>{countdown}</Text></View>}
       {switching && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000' }]} />}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: blink }]} />
-      {lenses.length > 1 && <View style={[s.lensRow, { bottom: width * 0.038 }]} pointerEvents="box-none">{lenses.map((lens) => {
+      {lenses.length > 1 && <View style={[s.lensRow, { bottom: width * 0.038, transform: [{ translateX: lensShift }] }]} pointerEvents="box-none">{lenses.map((lens) => {
         const on = Math.abs(lens.zoom - activeZoom) < 0.01;
         return <Pressable key={lens.label} accessibilityRole="button" accessibilityLabel={`${lens.label}배`} accessibilityState={{ selected: on }} hitSlop={8}
           onPress={() => onSettings({ zoom: lens.zoom })} style={[s.lens, { width: pill.lens, height: pill.lens, borderRadius: pill.lens / 2 }, on && s.lensOn]}><Text style={[s.lensText, { fontSize: width * 0.039 }, on && { color: YELLOW }, iconTurn]}>{lens.label}{on ? '×' : ''}</Text></Pressable>;
@@ -264,10 +266,10 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
             <Image source={{ uri: active.uri }} style={[{ width: pill.thumb, height: pill.thumb }, iconTurn]} resizeMode="cover" />
           </Pressable>
           {device?.hasFlash && <Pressable accessibilityRole="button" accessibilityLabel={FLASH_LABELS[flash]} hitSlop={8} onPress={() => onSettings({ flash: next(FLASH_MODES, flash) })} style={({ pressed }) => [iconTurn, pressed && s.pressed]}>
-            <Icon name={flash === 'off' ? 'bolt.slash.fill' : flash === 'auto' ? 'bolt.badge.automatic.fill' : 'bolt.fill'} fallback="⚡" color={flash === 'on' ? YELLOW : '#FFF'} />
+            <Icon name={flash === 'off' ? 'bolt.slash.fill' : flash === 'auto' ? 'bolt.badge.automatic.fill' : 'bolt.fill'} fallback="⚡" size={width * 0.044} color={flash === 'on' ? YELLOW : '#FFF'} />
           </Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel="레퍼런스 겹쳐보기" accessibilityState={{ selected: overlay }} hitSlop={8} onPress={() => onSettings({ overlay: !overlay })} style={({ pressed }) => [iconTurn, pressed && s.pressed]}>
-            <Icon name="square.on.square" fallback="▣" color={overlay ? YELLOW : '#FFF'} />
+            <Icon name="square.on.square" fallback="▣" size={width * 0.044} color={overlay ? YELLOW : '#FFF'} />
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="촬영 설정 열기" hitSlop={8} onPress={() => setPanel(true)} style={({ pressed }) => [s.dots, pressed && s.pressed]}>
             {[0, 1, 2, 3, 4, 5].map((dot) => <View key={dot} style={s.dot} />)}
@@ -352,11 +354,12 @@ function Tile({ icon, fallback, label, on, onPress }: { icon: IconName; fallback
   </Pressable>;
 }
 
-const hairline = 1 / PixelRatio.get();
+/** 그림의 격자선은 화면 점 두 개 굵기다. */
+const gridLine = 2 / PixelRatio.get();
 const s = StyleSheet.create({
   flex: { flex: 1 }, root: { flex: 1, backgroundColor: '#000' }, pressed: { opacity: 0.6 },
   preview: { position: 'absolute', left: 0, overflow: 'hidden', backgroundColor: '#111' },
-  gridV: { position: 'absolute', top: 0, bottom: 0, width: hairline, backgroundColor: '#FFFFFF80' }, gridH: { position: 'absolute', left: 0, right: 0, height: hairline, backgroundColor: '#FFFFFF80' },
+  gridV: { position: 'absolute', top: 0, bottom: 0, width: gridLine, backgroundColor: '#FFFFFF80' }, gridH: { position: 'absolute', left: 0, right: 0, height: gridLine, backgroundColor: '#FFFFFF80' },
   permission: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18 }, permissionTitle: { color: '#FFF', fontSize: 17, fontWeight: '600' },
   permissionButton: { paddingHorizontal: 24, paddingVertical: 13, borderRadius: 24, backgroundColor: '#FFF' }, permissionButtonText: { fontSize: 15, fontWeight: '600', color: '#000' },
   lowPhraseRow: { position: 'absolute', bottom: 66, left: 0, right: 0, alignItems: 'center' }, lowPhrase: { overflow: 'hidden', color: '#FFF', backgroundColor: '#000000A6', fontSize: 20, fontWeight: '700', paddingHorizontal: 18, paddingVertical: 9, borderRadius: 22 },
@@ -368,7 +371,7 @@ const s = StyleSheet.create({
   notice: { position: 'absolute', alignSelf: 'center', maxWidth: '86%', backgroundColor: '#2C2C2EF2', borderRadius: 14, paddingHorizontal: 18, paddingVertical: 12 }, noticeText: { color: '#FFF', fontSize: 14, lineHeight: 20, textAlign: 'center' },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0 }, row: { position: 'absolute', left: '7.65%', right: '7.65%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   round: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#1F1F21', overflow: 'hidden' },
-  dots: { width: 23, flexDirection: 'row', flexWrap: 'wrap', gap: 4 }, dot: { width: 5, height: 5, borderRadius: 2.5, backgroundColor: '#FFF' },
+  dots: { width: 16, flexDirection: 'row', flexWrap: 'wrap', gap: 2 }, dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: '#FFF' },
   shutter: { alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: '#3A3A3C' }, shutterInner: { backgroundColor: '#FFF', alignItems: 'center', justifyContent: 'center' },
   modes: { backgroundColor: '#141416', paddingHorizontal: 3, flexDirection: 'row', alignItems: 'center' }, modeOff: { flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   modeOn: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#1C1C1E', borderWidth: 1, borderColor: '#3A3A3C' }, modeText: { color: YELLOW, fontWeight: '500', letterSpacing: 0.4 },
