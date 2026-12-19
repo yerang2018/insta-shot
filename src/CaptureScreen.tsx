@@ -24,6 +24,7 @@ const YELLOW = '#FFD60A';
 const FLASH_MODES = ['off', 'auto', 'on'] as const;
 const FLASH_LABELS = { off: '플래시 끔', auto: '플래시 자동', on: '플래시 켬' } as const;
 const TIMERS = [0, 3, 10] as const;
+const VIDEO_NOTICE = '영상은 아직 준비 중이에요.';
 
 /** 사진을 찍고 돌아와도 그대로 남아 있어야 하는 촬영 설정. */
 export type CameraSettings = {
@@ -70,6 +71,12 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
   const cameraReady = running && !switching;
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  // 고장 알림은 읽을 때까지 두고, 준비 중 안내만 저절로 사라지게 한다.
+  useEffect(() => {
+    if (notice !== VIDEO_NOTICE) return;
+    const hide = setTimeout(() => setNotice(''), 2000);
+    return () => clearTimeout(hide);
+  }, [notice]);
   const [panel, setPanel] = useState(false);
   const [picker, setPicker] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
@@ -296,7 +303,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
           {lastShot && <Image source={{ uri: lastShot.uri }} style={[unit.round, iconTurn]} resizeMode="cover" />}
         </Pressable>
         <View style={[s.modes, { height: round, borderRadius: round / 2, width: width * 0.397 }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="영상 모드" onPress={() => setNotice('영상은 아직 준비 중이에요.')} style={s.modeOff}><Text style={[s.modeText, { color: '#FFF', fontSize: width * 0.0325 }]}>VIDEO</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="영상 모드" onPress={() => setNotice(VIDEO_NOTICE)} style={s.modeOff}><Text style={[s.modeText, { color: '#FFF', fontSize: width * 0.0325 }]}>VIDEO</Text></Pressable>
           <View accessibilityRole="button" accessibilityLabel="사진 모드" accessibilityState={{ selected: true }} style={[s.modeOn, { height: round - 6, borderRadius: round / 2, width: width * 0.2 }]}><Text style={[s.modeText, { fontSize: width * 0.0325 }]}>PHOTO</Text></View>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="앞뒤 카메라 바꾸기" disabled={busy || switching || countdown != null}
