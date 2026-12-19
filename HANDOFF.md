@@ -20,6 +20,7 @@ This section overrides older statements below (separate cameras, missing extract
   - Capture screen: shutter no longer locks after a camera flip (VisionCamera fires `onStarted` only when the session starts, so readiness uses `onConfigured` too); settings live in `FrameApp` and survive a retake; upside-down holding is supported; stale green is dropped after a 1.5 s frame gap.
   - None of the items in this block has run on the phone yet.
 - A second independent review found 8 issues in those fixes (two were regressions in the size rules); all are fixed. The pod compiles with `-O` even in Debug because the per-pixel silhouette scan is too slow otherwise.
+- 2026-12-20: the capture screen layout was compared side by side with the owner's stock-camera screenshot in the iPhone 18 Pro Max simulator (no camera there, so lens buttons and flash were not shown). Not yet seen on the phone.
 - This checkout is inside an iCloud-synced folder. Large installs make iCloud saturate disk and CPU for a long time; run heavy checks in a copy outside Documents.
 - Do not trigger test captures automatically: the shutter sound is audible.
 - Four design adaptations in DESIGN.md section 4 are provisional until the user answers.

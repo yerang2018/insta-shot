@@ -213,7 +213,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
   // --- 배치: 화면 너비에 비례한다 ---
   const previewHeight = width * 4 / 3;
   // 숫자는 예랑님이 2026-12-19 저녁에 보낸 기본 카메라 화면 그림에서 잰 값이다(DESIGN.md 4번).
-  const bottomHeight = Math.max(width * 0.47, 150 + insets.bottom);
+  const bottomHeight = Math.max(width * 0.477, 150 + insets.bottom);
   const previewTop = Math.max(0, Math.min(width * 0.3625, height - previewHeight - bottomHeight));
   const round = width * 0.11;
   const unit = { round: { width: round, height: round, borderRadius: round / 2 }, shutter: width * 0.181, inner: width * 0.156 };
@@ -284,7 +284,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
       <View style={[s.row, { top: width * 0.127 - unit.shutter / 2, height: unit.shutter, justifyContent: 'center' }]}>
         <Pressable accessibilityRole="button" accessibilityLabel={countdown != null ? '타이머 멈추기' : '사진 찍기'} accessibilityState={{ disabled: !cameraReady, busy }}
           disabled={!cameraReady || busy} onPress={pressShutter}
-          style={[s.shutter, { width: unit.shutter, height: unit.shutter, borderRadius: unit.shutter / 2 }, ready && { borderColor: '#30D158' }]}>
+          style={[s.shutter, { width: unit.shutter, height: unit.shutter, borderRadius: unit.shutter / 2 }, ready && { borderColor: '#30D158', backgroundColor: '#30D158' }]}>
           {({ pressed }) => <View style={[s.shutterInner, { width: unit.inner, height: unit.inner, borderRadius: countdown != null ? 12 : unit.inner / 2 },
             countdown != null && { width: unit.inner * 0.5, height: unit.inner * 0.5, backgroundColor: '#FF453A' }, (!cameraReady || busy) && { opacity: 0.5 }, pressed && { transform: [{ scale: 0.9 }] }]}>
             {busy && <ActivityIndicator color="#333" />}
@@ -296,8 +296,8 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
           {lastShot && <Image source={{ uri: lastShot.uri }} style={[unit.round, iconTurn]} resizeMode="cover" />}
         </Pressable>
         <View style={[s.modes, { height: round, borderRadius: round / 2, width: width * 0.397 }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="영상 모드" onPress={() => setNotice('영상은 아직 준비 중이에요.')} style={s.modeOff}><Text style={[s.modeText, { color: '#FFF', fontSize: width * 0.036 }]}>VIDEO</Text></Pressable>
-          <View accessibilityRole="button" accessibilityLabel="사진 모드" accessibilityState={{ selected: true }} style={[s.modeOn, { height: round - 6, borderRadius: round / 2, width: width * 0.2 }]}><Text style={[s.modeText, { fontSize: width * 0.036 }]}>PHOTO</Text></View>
+          <Pressable accessibilityRole="button" accessibilityLabel="영상 모드" onPress={() => setNotice('영상은 아직 준비 중이에요.')} style={s.modeOff}><Text style={[s.modeText, { color: '#FFF', fontSize: width * 0.0325 }]}>VIDEO</Text></Pressable>
+          <View accessibilityRole="button" accessibilityLabel="사진 모드" accessibilityState={{ selected: true }} style={[s.modeOn, { height: round - 6, borderRadius: round / 2, width: width * 0.2 }]}><Text style={[s.modeText, { fontSize: width * 0.0325 }]}>PHOTO</Text></View>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="앞뒤 카메라 바꾸기" disabled={busy || switching || countdown != null}
           onPress={() => { setFacing(facing === 'back' ? 'front' : 'back'); }} style={({ pressed }) => [s.round, unit.round, pressed && s.pressed]}>
@@ -372,9 +372,9 @@ const s = StyleSheet.create({
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0 }, row: { position: 'absolute', left: '7.65%', right: '7.65%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   round: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#1F1F21', overflow: 'hidden' },
   dots: { width: 16, flexDirection: 'row', flexWrap: 'wrap', gap: 2 }, dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: '#FFF' },
-  shutter: { alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: '#3A3A3C' }, shutterInner: { backgroundColor: '#FFF', alignItems: 'center', justifyContent: 'center' },
+  shutter: { alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#6E6E70', backgroundColor: '#333335' }, shutterInner: { backgroundColor: '#FFF', alignItems: 'center', justifyContent: 'center' },
   modes: { backgroundColor: '#141416', paddingHorizontal: 3, flexDirection: 'row', alignItems: 'center' }, modeOff: { flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
-  modeOn: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#1C1C1E', borderWidth: 1, borderColor: '#3A3A3C' }, modeText: { color: YELLOW, fontWeight: '500', letterSpacing: 0.4 },
+  modeOn: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#1E2424', borderWidth: 1, borderColor: '#5A5F5F' }, modeText: { color: YELLOW, fontWeight: '500', letterSpacing: 0.4 },
   sheet: { marginHorizontal: 6, marginBottom: 6, borderRadius: 38, backgroundColor: '#1C1C1EF0', paddingHorizontal: 22, paddingTop: 10 }, handle: { width: 38, height: 5, borderRadius: 3, backgroundColor: '#8E8E93', alignSelf: 'center', marginBottom: 22 },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 24 }, tile: { width: '33.333%', alignItems: 'center', gap: 9 }, tileCircle: { width: 66, height: 66, borderRadius: 33, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0000008C' }, tileText: { color: '#FFF', fontSize: 13 },
   pickerStatus: { color: '#FFF', fontSize: 14, lineHeight: 20, textAlign: 'center', marginVertical: 14 }, pickerStrip: { gap: 8 }, pickerThumb: { width: 54, height: 70, borderRadius: 8, borderWidth: 2, borderColor: 'transparent', overflow: 'hidden' },
