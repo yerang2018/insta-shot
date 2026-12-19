@@ -2,6 +2,12 @@
 
 Read DESIGN.md (Korean blueprint, source of truth), then AGENTS.md, before changes. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-19 evening: capture screen matched to the second stock-camera screenshot (Claude, cloud session, no phone or Mac)
+
+- 예랑님 sent a new stock Camera screenshot and asked for the same design. `src/CaptureScreen.tsx` now follows it: shutter alone in its row, a pill at the top right above the preview (reference photo, flash, overlay toggle, six-dot settings), VIDEO/PHOTO mode pill, sizes and positions measured from the screenshot (see DESIGN.md).
+- Verified: `npm run typecheck` and `npm test` pass. **Not verified: nothing was rendered.** The layout has not been seen on a phone or simulator; check on the iPhone 13 after the next install, in particular that the top pill does not collide with the Dynamic Island/notch area or the back arrow, and that the bottom row fits above the home indicator.
+- VIDEO does nothing yet except show a "준비 중" notice.
+
 ## 2026-12-19 native reader, capture screen and wiring (Claude, on the Mac with the iPhone 13)
 This section overrides older statements below (separate cameras, missing extractor, missing UI).
 - `modules/pose-detector/ios/PoseReader.swift` is the single "eye", shared by the app and the Mac tool. `detectPose(frame)` for live frames (max 10/s, balanced segmentation) and `readPhoto(path)` for stills (EXIF applied, accurate segmentation). Both return 45 numbers; `src/domain/observation-values.ts` turns them into an `Observation`. After editing the spec run `npm run codegen:pose`.

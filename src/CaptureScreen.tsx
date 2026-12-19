@@ -212,10 +212,14 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
 
   // --- 배치: 화면 너비에 비례한다 ---
   const previewHeight = width * 4 / 3;
-  const bottomHeight = Math.max(width * 0.49, 150 + insets.bottom);
-  const previewTop = Math.max(0, Math.min(width * 0.34, height - previewHeight - bottomHeight));
-  const round = width * 0.12;
-  const unit = { round: { width: round, height: round, borderRadius: round / 2 }, shutter: width * 0.2, inner: width * 0.17 };
+  // 숫자는 예랑님이 2026-12-19 저녁에 보낸 기본 카메라 화면 그림에서 잰 값이다(DESIGN.md 4번).
+  const bottomHeight = Math.max(width * 0.47, 150 + insets.bottom);
+  const previewTop = Math.max(0, Math.min(width * 0.3625, height - previewHeight - bottomHeight));
+  const round = width * 0.11;
+  const unit = { round: { width: round, height: round, borderRadius: round / 2 }, shutter: width * 0.181, inner: width * 0.156 };
+  const pill = { height: width * 0.08, thumb: width * 0.058, lens: width * 0.088 };
+  // 알약은 카메라 화면 바로 위에 뜬다. 위 띠가 좁은 폰에서는 상태 표시줄 아래로 내린다.
+  const pillTop = Math.max(insets.top + 2, previewTop - width * 0.153);
   const iconTurn = { transform: [{ rotate: `${scene.rotation}deg` }] };
   const phrase = facing === 'front' ? null
     : guiding ? shown?.phrase ?? null
@@ -243,31 +247,39 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
       {countdown != null && <View pointerEvents="none" style={s.countdownArea}><Text style={[s.countdown, iconTurn]}>{countdown}</Text></View>}
       {switching && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000' }]} />}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: blink }]} />
-      {lenses.length > 1 && <View style={s.lensRow} pointerEvents="box-none">{lenses.map((lens) => {
+      {lenses.length > 1 && <View style={[s.lensRow, { bottom: width * 0.038 }]} pointerEvents="box-none">{lenses.map((lens) => {
         const on = Math.abs(lens.zoom - activeZoom) < 0.01;
         return <Pressable key={lens.label} accessibilityRole="button" accessibilityLabel={`${lens.label}배`} accessibilityState={{ selected: on }} hitSlop={8}
-          onPress={() => onSettings({ zoom: lens.zoom })} style={[s.lens, on && s.lensOn]}><Text style={[s.lensText, on && { color: YELLOW }, iconTurn]}>{lens.label}{on ? '×' : ''}</Text></Pressable>;
+          onPress={() => onSettings({ zoom: lens.zoom })} style={[s.lens, { width: pill.lens, height: pill.lens, borderRadius: pill.lens / 2 }, on && s.lensOn]}><Text style={[s.lensText, { fontSize: width * 0.039 }, on && { color: YELLOW }, iconTurn]}>{lens.label}{on ? '×' : ''}</Text></Pressable>;
       })}</View>}
     </View>
 
-    <View style={[s.topRow, { top: insets.top, height: Math.max(44, previewTop - insets.top) }]} pointerEvents="box-none">
+    <View style={[s.topRow, { top: pillTop, height: pill.height }]} pointerEvents="box-none">
       <Pressable accessibilityRole="button" accessibilityLabel="이전 화면으로" hitSlop={12} onPress={onBack} style={s.backButton}><Icon name="chevron.left" fallback="‹" size={20} /></Pressable>
-      <View style={s.topStatus}>
-        {device?.hasFlash && <Pressable accessibilityRole="button" accessibilityLabel={FLASH_LABELS[flash]} hitSlop={10} onPress={() => onSettings({ flash: next(FLASH_MODES, flash) })} style={iconTurn}>
-          <Icon name={flash === 'off' ? 'bolt.slash.fill' : flash === 'auto' ? 'bolt.badge.automatic.fill' : 'bolt.fill'} fallback="⚡" color={flash === 'on' ? YELLOW : '#FFF'} />
-        </Pressable>}
-        {timer > 0 && <View style={[s.topTimer, iconTurn]}><Icon name="timer" fallback="T" color={YELLOW} /><Text style={s.topTimerText}>{timer}</Text></View>}
+      <View style={s.topRight} pointerEvents="box-none">
+        {timer > 0 && <View style={[s.topTimer, iconTurn]}><Icon name="timer" fallback="T" size={18} color={YELLOW} /><Text style={s.topTimerText}>{timer}</Text></View>}
+        <View style={[s.pill, { height: pill.height, borderRadius: pill.height / 2, paddingHorizontal: width * 0.022, gap: width * 0.034 }]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="레퍼런스 사진 보기" hitSlop={8} onPress={() => setPicker(true)}
+            style={({ pressed }) => [s.pillThumb, { width: pill.thumb, height: pill.thumb, borderRadius: pill.thumb / 2 }, pressed && s.pressed]}>
+            <Image source={{ uri: active.uri }} style={[{ width: pill.thumb, height: pill.thumb }, iconTurn]} resizeMode="cover" />
+          </Pressable>
+          {device?.hasFlash && <Pressable accessibilityRole="button" accessibilityLabel={FLASH_LABELS[flash]} hitSlop={8} onPress={() => onSettings({ flash: next(FLASH_MODES, flash) })} style={({ pressed }) => [iconTurn, pressed && s.pressed]}>
+            <Icon name={flash === 'off' ? 'bolt.slash.fill' : flash === 'auto' ? 'bolt.badge.automatic.fill' : 'bolt.fill'} fallback="⚡" color={flash === 'on' ? YELLOW : '#FFF'} />
+          </Pressable>}
+          <Pressable accessibilityRole="button" accessibilityLabel="레퍼런스 겹쳐보기" accessibilityState={{ selected: overlay }} hitSlop={8} onPress={() => onSettings({ overlay: !overlay })} style={({ pressed }) => [iconTurn, pressed && s.pressed]}>
+            <Icon name="square.on.square" fallback="▣" color={overlay ? YELLOW : '#FFF'} />
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="촬영 설정 열기" hitSlop={8} onPress={() => setPanel(true)} style={({ pressed }) => [s.dots, pressed && s.pressed]}>
+            {[0, 1, 2, 3, 4, 5].map((dot) => <View key={dot} style={s.dot} />)}
+          </Pressable>
+        </View>
       </View>
-      <View style={s.backButton} />
     </View>
 
     {notice ? <Pressable accessibilityRole="alert" onPress={() => setNotice('')} style={[s.notice, { bottom: bottomHeight + 60 }]}><Text style={s.noticeText}>{notice}</Text></Pressable> : null}
 
     <View style={[s.bottom, { height: bottomHeight }]} pointerEvents="box-none">
-      <View style={[s.row, { top: width * 0.139 - unit.shutter / 2, height: unit.shutter }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="레퍼런스 사진 보기" onPress={() => setPicker(true)} style={({ pressed }) => [s.round, unit.round, pressed && s.pressed]}>
-          <Image source={{ uri: active.uri }} style={[unit.round, iconTurn]} resizeMode="cover" />
-        </Pressable>
+      <View style={[s.row, { top: width * 0.127 - unit.shutter / 2, height: unit.shutter, justifyContent: 'center' }]}>
         <Pressable accessibilityRole="button" accessibilityLabel={countdown != null ? '타이머 멈추기' : '사진 찍기'} accessibilityState={{ disabled: !cameraReady, busy }}
           disabled={!cameraReady || busy} onPress={pressShutter}
           style={[s.shutter, { width: unit.shutter, height: unit.shutter, borderRadius: unit.shutter / 2 }, ready && { borderColor: '#30D158' }]}>
@@ -276,15 +288,15 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
             {busy && <ActivityIndicator color="#333" />}
           </View>}
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="촬영 설정 열기" onPress={() => setPanel(true)} style={({ pressed }) => [s.round, unit.round, pressed && s.pressed]}>
-          <View style={s.dots}>{[0, 1, 2, 3, 4, 5].map((dot) => <View key={dot} style={s.dot} />)}</View>
-        </Pressable>
       </View>
-      <View style={[s.row, { top: width * 0.379 - round / 2, height: round }]}>
+      <View style={[s.row, { top: width * 0.346 - round / 2, height: round }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="방금 찍은 사진 보기" accessibilityState={{ disabled: !lastShot }} disabled={!lastShot} onPress={onBack} style={({ pressed }) => [s.round, unit.round, pressed && s.pressed]}>
           {lastShot && <Image source={{ uri: lastShot.uri }} style={[unit.round, iconTurn]} resizeMode="cover" />}
         </Pressable>
-        <View style={[s.modes, { height: round, borderRadius: round / 2 }]}><View style={[s.modeOn, { height: round - 8, borderRadius: round / 2 }]}><Text style={s.modeText}>사진</Text></View></View>
+        <View style={[s.modes, { height: round, borderRadius: round / 2, width: width * 0.397 }]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="영상 모드" onPress={() => setNotice('영상은 아직 준비 중이에요.')} style={s.modeOff}><Text style={[s.modeText, { color: '#FFF', fontSize: width * 0.036 }]}>VIDEO</Text></Pressable>
+          <View accessibilityRole="button" accessibilityLabel="사진 모드" accessibilityState={{ selected: true }} style={[s.modeOn, { height: round - 6, borderRadius: round / 2, width: width * 0.2 }]}><Text style={[s.modeText, { fontSize: width * 0.036 }]}>PHOTO</Text></View>
+        </View>
         <Pressable accessibilityRole="button" accessibilityLabel="앞뒤 카메라 바꾸기" disabled={busy || switching || countdown != null}
           onPress={() => { setFacing(facing === 'back' ? 'front' : 'back'); }} style={({ pressed }) => [s.round, unit.round, pressed && s.pressed]}>
           <View style={iconTurn}><Icon name="arrow.triangle.2.circlepath" fallback="↻" size={round * 0.5} /></View>
@@ -349,16 +361,17 @@ const s = StyleSheet.create({
   permissionButton: { paddingHorizontal: 24, paddingVertical: 13, borderRadius: 24, backgroundColor: '#FFF' }, permissionButtonText: { fontSize: 15, fontWeight: '600', color: '#000' },
   lowPhraseRow: { position: 'absolute', bottom: 66, left: 0, right: 0, alignItems: 'center' }, lowPhrase: { overflow: 'hidden', color: '#FFF', backgroundColor: '#000000A6', fontSize: 20, fontWeight: '700', paddingHorizontal: 18, paddingVertical: 9, borderRadius: 22 },
   countdownArea: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' }, countdown: { color: '#FFF', fontSize: 130, fontWeight: '200' },
-  lensRow: { position: 'absolute', bottom: 16, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 4 },
-  lens: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }, lensOn: { backgroundColor: '#00000080' }, lensText: { color: '#FFF', fontSize: 14, fontWeight: '600' },
-  topRow: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14 }, backButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  topStatus: { flexDirection: 'row', alignItems: 'center', gap: 24 }, topTimer: { flexDirection: 'row', alignItems: 'center', gap: 3 }, topTimerText: { color: YELLOW, fontSize: 14, fontWeight: '600' },
+  lensRow: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' },
+  lens: { alignItems: 'center', justifyContent: 'center' }, lensOn: { backgroundColor: '#00000080' }, lensText: { color: '#FFF', fontWeight: '500' },
+  topRow: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 14, paddingRight: '3.7%' }, backButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  topRight: { flexDirection: 'row', alignItems: 'center', gap: 12 }, pill: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1F1F21' }, pillThumb: { overflow: 'hidden', backgroundColor: '#3A3A3C' }, topTimer: { flexDirection: 'row', alignItems: 'center', gap: 3 }, topTimerText: { color: YELLOW, fontSize: 14, fontWeight: '600' },
   notice: { position: 'absolute', alignSelf: 'center', maxWidth: '86%', backgroundColor: '#2C2C2EF2', borderRadius: 14, paddingHorizontal: 18, paddingVertical: 12 }, noticeText: { color: '#FFF', fontSize: 14, lineHeight: 20, textAlign: 'center' },
-  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0 }, row: { position: 'absolute', left: '8.5%', right: '8.5%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0 }, row: { position: 'absolute', left: '7.65%', right: '7.65%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   round: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#1F1F21', overflow: 'hidden' },
   dots: { width: 23, flexDirection: 'row', flexWrap: 'wrap', gap: 4 }, dot: { width: 5, height: 5, borderRadius: 2.5, backgroundColor: '#FFF' },
   shutter: { alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: '#3A3A3C' }, shutterInner: { backgroundColor: '#FFF', alignItems: 'center', justifyContent: 'center' },
-  modes: { backgroundColor: '#141416', paddingHorizontal: 4, justifyContent: 'center' }, modeOn: { paddingHorizontal: 26, justifyContent: 'center', backgroundColor: '#2C2C2E' }, modeText: { color: YELLOW, fontSize: 15, fontWeight: '600' },
+  modes: { backgroundColor: '#141416', paddingHorizontal: 3, flexDirection: 'row', alignItems: 'center' }, modeOff: { flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
+  modeOn: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#1C1C1E', borderWidth: 1, borderColor: '#3A3A3C' }, modeText: { color: YELLOW, fontWeight: '500', letterSpacing: 0.4 },
   sheet: { marginHorizontal: 6, marginBottom: 6, borderRadius: 38, backgroundColor: '#1C1C1EF0', paddingHorizontal: 22, paddingTop: 10 }, handle: { width: 38, height: 5, borderRadius: 3, backgroundColor: '#8E8E93', alignSelf: 'center', marginBottom: 22 },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 24 }, tile: { width: '33.333%', alignItems: 'center', gap: 9 }, tileCircle: { width: 66, height: 66, borderRadius: 33, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0000008C' }, tileText: { color: '#FFF', fontSize: 13 },
   pickerStatus: { color: '#FFF', fontSize: 14, lineHeight: 20, textAlign: 'center', marginVertical: 14 }, pickerStrip: { gap: 8 }, pickerThumb: { width: 54, height: 70, borderRadius: 8, borderWidth: 2, borderColor: 'transparent', overflow: 'hidden' },
