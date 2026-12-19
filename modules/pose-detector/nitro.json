@@ -1,0 +1,20 @@
+{
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "cxxNamespace": ["instashot", "pose"],
+  "ios": {
+    "iosModuleName": "PoseDetector"
+  },
+  "android": {
+    "androidNamespace": ["instashot", "pose"],
+    "androidCxxLibName": "PoseDetector"
+  },
+  "autolinking": {
+    "PoseDetector": {
+      "ios": {
+        "language": "swift",
+        "implementationClassName": "HybridPoseDetector"
+      }
+    }
+  },
+  "ignorePaths": ["**/node_modules"]
+}

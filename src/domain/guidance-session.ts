@@ -1,0 +1,260 @@
+import {
+  chooseInstruction,
+  DEFAULT_GUIDANCE_CONFIG,
+  matchPercent,
+  measure,
+  type Choice,
+  type GuidanceConfig,
+  type InstructionId,
+  type Measurement,
+  type ScaleBasis,
+  type Strength,
+} from './guidance.ts';
+import type { Observation } from './observation.ts';
+import { phraseFor, phraseForGuidance } from './phrases.ts';
+import type { LimbFocus } from './pose-limbs.ts';
+import type { Recipe } from './recipe.ts';
+
+/**
+ * 완충 시간 모음. 안내가 정신없이 깜빡거리지 않게 하는 장치다.
+ * AI의 눈은 가끔 한두 장면씩 틀리기 때문에, 잠깐 튄 값에는 반응하지 않고 계속 이어질 때만 반응한다.
+ */
+export type SessionTiming = {
+  /** 숫자의 잔떨림을 고르게 펴는 시간(밀리초). 클수록 부드럽지만 반응이 느려진다. */
+  smoothingMs: number;
+  /** 새 안내가 이 시간만큼 계속 이어져야 화면의 안내를 바꾼다. */
+  switchDelayMs: number;
+  /** "지금 찍어요"가 이 시간만큼 유지돼야 초록불을 켠다. */
+  readyDelayMs: number;
+  /** 사람을 잠깐 놓쳐도 이 시간 동안은 직전 안내를 그대로 둔다. */
+  lostGraceMs: number;
+};
+
+/**
+ * 포즈 안내에서 부위 이름을 바꾸는 기준(도).
+ * 말하고 있던 부위는 차이가 KEEP 아래로 줄어야 "고쳐졌다"로 보고,
+ * 새 부위는 차이가 NAME 이상일 때만 말한다. 둘 사이에 틈을 둬서 부위 이름이 왔다 갔다 하지 않게 한다.
+ */
+const FOCUS_KEEP_DEGREES = 15;
+const FOCUS_NAME_DEGREES = 20;
+
+/** 장면이 이만큼 끊기면 같은 촬영이 이어진다고 보지 않는다. */
+const FRAME_GAP_MS = 1500;
+
+/**
+ * 관절이 잠깐 흐려져 사람 틀로만 잴 수 있을 때, 이 시간까지는 관절로 잰 직전 크기를 그대로 믿는다.
+ * 사람 틀은 모자나 가방까지 들어가서, 바로 갈아타면 초록불이 잠깐씩 잘못 켜진다.
+ */
+const JOINT_SIZE_HOLD_MS = 1000;
+const JOINT_BASES: ScaleBasis[] = ['segments', 'torso'];
+
+export const DEFAULT_SESSION_TIMING: SessionTiming = {
+  smoothingMs: 250,
+  switchDelayMs: 350,
+  readyDelayMs: 700,
+  lostGraceMs: 600,
+};
+
+export type GuidanceOutput = {
+  instruction: InstructionId;
+  strength: Strength;
+  /** 화면에 띄울 한 줄. */
+  phrase: string;
+  /**
+   * 포즈 안내가 가리키는 부위. 화면에서 그 팔다리를 다른 색으로 그릴 때 쓴다.
+   * 포즈 안내가 아니거나 어느 부위인지 말할 수 없으면 null.
+   */
+  poseFocus: LimbFocus | null;
+  /** 초록불. true면 찍어도 좋다. */
+  ready: boolean;
+  /** 일치도(0~100). 사람이 안 보이면 null. */
+  matchPercent: number | null;
+  /** 떨림을 고르게 편 뒤의 측정값. 개발용 화면에서 확인할 때 쓴다. */
+  measurement: Measurement;
+};
+
+export type GuidanceSession = {
+  /** 카메라 한 장면이 들어올 때마다 부른다. nowMs는 그 장면의 시각(밀리초). */
+  update(observation: Observation, nowMs: number): GuidanceOutput;
+  reset(): void;
+};
+
+type Measured = Extract<Measurement, { status: 'measured' }>;
+
+/** 촬영 한 번 동안 이어지는 안내. 레시피 하나당 하나를 만든다. */
+export function createGuidanceSession(
+  recipe: Recipe,
+  config: GuidanceConfig = DEFAULT_GUIDANCE_CONFIG,
+  timing: SessionTiming = DEFAULT_SESSION_TIMING,
+): GuidanceSession {
+  let smoothed: Measured | null = null;
+  let lastUpdateMs: number | null = null;
+  let lastSeenMs: number | null = null;
+  let lastJointSizeMs: number | null = null;
+  let displayed: Choice | null = null;
+  let displayedSinceMs = 0;
+  let candidate: InstructionId | null = null;
+  let candidateSinceMs = 0;
+  let focus: LimbFocus | null = null;
+  let focusCandidate: string | null = null;
+  let focusCandidateSinceMs = 0;
+  let lastOutput: GuidanceOutput | null = null;
+
+  function reset() {
+    smoothed = null;
+    lastUpdateMs = null;
+    lastSeenMs = null;
+    lastJointSizeMs = null;
+    displayed = null;
+    displayedSinceMs = 0;
+    candidate = null;
+    candidateSinceMs = 0;
+    focus = null;
+    focusCandidate = null;
+    focusCandidateSinceMs = 0;
+    lastOutput = null;
+  }
+
+  const focusKey = (item: LimbFocus) => `${item.limb}|${item.adjustment}|${item.screenSide ?? ''}`;
+
+  /**
+   * 포즈 안내 중에 어느 부위를 말할지 정한다.
+   * 가장 많이 다른 부위는 장면마다 바뀔 수 있어서, 말하던 부위가 고쳐질 때까지는 그 부위를 계속 말한다.
+   */
+  function updateFocus(measured: Measured, nowMs: number): void {
+    if (displayed?.instruction !== 'adjust-pose') {
+      focus = null;
+      focusCandidate = null;
+      return;
+    }
+    const current = focus;
+    const same = current == null ? undefined : measured.poseLimbs.find((item) => item.limb === current.limb);
+    const worst = measured.poseFocus;
+    const wanted = same != null && same.differenceDegrees >= FOCUS_KEEP_DEGREES
+      ? same
+      : worst != null && worst.differenceDegrees >= FOCUS_NAME_DEGREES ? worst : null;
+
+    // 말할 만한 부위가 없으면 하던 말을 그대로 둔다. 곧 포즈 안내 자체가 꺼진다.
+    if (wanted == null) {
+      focusCandidate = null;
+      return;
+    }
+    if (current == null) {
+      focus = wanted;
+      focusCandidate = null;
+      return;
+    }
+    if (focusKey(wanted) === focusKey(current)) {
+      focus = wanted;
+      focusCandidate = null;
+      return;
+    }
+    if (focusCandidate !== focusKey(wanted)) {
+      focusCandidate = focusKey(wanted);
+      focusCandidateSinceMs = nowMs;
+    }
+    if (nowMs - focusCandidateSinceMs >= timing.switchDelayMs) {
+      focus = wanted;
+      focusCandidate = null;
+    }
+  }
+
+  function smooth(raw: Measured, nowMs: number): Measured {
+    const previous = smoothed;
+    if (previous == null || lastUpdateMs == null || timing.smoothingMs <= 0) return raw;
+    const elapsed = Math.max(0, nowMs - lastUpdateMs);
+    const weight = 1 - Math.exp(-elapsed / timing.smoothingMs);
+    const blend = (before: number, after: number) => before + weight * (after - before);
+    const blendOptional = (before: number | null, after: number | null) => (
+      after == null ? null : before == null ? after : blend(before, after)
+    );
+    const holdSize = JOINT_BASES.includes(previous.scaleBasis) && !JOINT_BASES.includes(raw.scaleBasis)
+      && lastJointSizeMs != null && nowMs - lastJointSizeMs < JOINT_SIZE_HOLD_MS;
+    return {
+      status: 'measured',
+      // 크기를 재는 기준이 바뀌면(사람 틀 ↔ 몸통) 이전 값과 섞지 않는다.
+      scaleRatio: holdSize ? previous.scaleRatio : previous.scaleBasis === raw.scaleBasis ? blend(previous.scaleRatio, raw.scaleRatio) : raw.scaleRatio,
+      scaleBasis: holdSize ? previous.scaleBasis : raw.scaleBasis,
+      horizontalOffset: blend(previous.horizontalOffset, raw.horizontalOffset),
+      // 세로 위치도 재는 기준이 바뀌면(몸통 ↔ 어깨 ↔ 코) 이전 값과 섞지 않는다.
+      verticalOffset: previous.verticalBasis === raw.verticalBasis
+        ? blend(previous.verticalOffset, raw.verticalOffset)
+        : raw.verticalOffset,
+      verticalBasis: raw.verticalBasis,
+      rollOffset: blendOptional(previous.rollOffset, raw.rollOffset),
+      poseScore: blendOptional(previous.poseScore, raw.poseScore),
+      poseFocus: raw.poseFocus,
+      poseLimbs: raw.poseLimbs,
+      crop: raw.crop,
+    };
+  }
+
+  function update(observation: Observation, nowMs: number): GuidanceOutput {
+    // 앱을 내렸다가 돌아온 경우처럼 장면이 한동안 끊겼으면, 옛 초록불을 이어 가지 않고 처음부터 다시 본다.
+    if (lastUpdateMs != null && nowMs - lastUpdateMs > FRAME_GAP_MS) reset();
+    const raw = measure(recipe, observation, config);
+
+    if (raw.status === 'no-person') {
+      const withinGrace = lastSeenMs != null && nowMs - lastSeenMs < timing.lostGraceMs;
+      if (withinGrace && lastOutput != null && lastOutput.instruction !== 'no-person') return lastOutput;
+      if (displayed?.instruction !== 'no-person') displayedSinceMs = nowMs;
+      displayed = { instruction: 'no-person', strength: 'small' };
+      smoothed = null;
+      candidate = null;
+      focus = null;
+      focusCandidate = null;
+      lastUpdateMs = nowMs;
+      lastOutput = {
+        ...displayed,
+        phrase: phraseFor('no-person'),
+        poseFocus: null,
+        ready: false,
+        matchPercent: null,
+        measurement: raw,
+      };
+      return lastOutput;
+    }
+
+    lastSeenMs = nowMs;
+    if (JOINT_BASES.includes(raw.scaleBasis)) lastJointSizeMs = nowMs;
+    smoothed = smooth(raw, nowMs);
+    lastUpdateMs = nowMs;
+
+    const chosen = chooseInstruction(smoothed, config, displayed?.instruction ?? null);
+    if (displayed == null || displayed.instruction === 'no-person') {
+      // 처음이거나 사람이 다시 나타났을 때는 기다리지 않고 바로 보여 준다.
+      displayed = chosen;
+      displayedSinceMs = nowMs;
+      candidate = null;
+    } else if (chosen.instruction === displayed.instruction) {
+      // 같은 안내가 이어지는 동안에는 "많이"에서 "살짝"으로만 바뀐다. 문장이 왔다 갔다 하지 않게 한다.
+      if (displayed.strength === 'large' && chosen.strength === 'small') displayed = chosen;
+      candidate = null;
+    } else {
+      if (candidate !== chosen.instruction) {
+        candidate = chosen.instruction;
+        candidateSinceMs = nowMs;
+      }
+      if (nowMs - candidateSinceMs >= timing.switchDelayMs) {
+        displayed = chosen;
+        displayedSinceMs = nowMs;
+        candidate = null;
+      }
+    }
+
+    updateFocus(smoothed, nowMs);
+
+    lastOutput = {
+      ...displayed,
+      phrase: phraseForGuidance(displayed.instruction, displayed.strength, focus),
+      poseFocus: focus,
+      // 거리를 잴 자가 하나도 없으면 맞았는지 알 수 없으니 초록불을 켜지 않는다.
+      ready: displayed.instruction === 'hold' && smoothed.scaleBasis !== 'unknown' && nowMs - displayedSinceMs >= timing.readyDelayMs,
+      matchPercent: matchPercent(smoothed, config),
+      measurement: smoothed,
+    };
+    return lastOutput;
+  }
+
+  return { update, reset };
+}

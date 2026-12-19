@@ -1,0 +1,330 @@
+import type { NormalizedBox, PoseAction, PoseJoint } from './pose-comparison.ts';
+import { projectIntoGuide, type Observation, type ProjectedObservation } from './observation.ts';
+import { compareLimbs, type LimbFocus } from './pose-limbs.ts';
+import {
+  classifyCrop,
+  confidentPoint,
+  noseY,
+  type CropKind,
+  type Recipe,
+} from './recipe.ts';
+
+/** 화면에 띄울 수 있는 안내의 종류. 문장은 phrases.ts에 있다. */
+export type InstructionId = PoseAction | 'no-person' | 'level-tilted-left' | 'level-tilted-right';
+
+/** 차이가 조금인지 많이인지. 문장을 "살짝"과 "많이"로 나눠 고를 때 쓴다. */
+export type Strength = 'small' | 'large';
+
+/**
+ * 합격선 모음. 여기 숫자만 고치면 앱이 얼마나 깐깐하게 볼지가 바뀐다.
+ * 지금 값은 임시이고, 정답 시험지 점수를 보면서 예랑님 눈에 맞게 맞춘다.
+ */
+export type GuidanceConfig = {
+  /** 사람 크기 허용 오차. 0.1이면 레퍼런스보다 10% 넘게 크거나 작을 때 거리 안내를 한다. */
+  scaleTolerance: number;
+  /** 가로 위치 허용 오차(틀 너비 대비). */
+  offsetToleranceX: number;
+  /** 세로 위치 허용 오차(틀 높이 대비). */
+  offsetToleranceY: number;
+  /** 좌우 기울기 허용 오차(도). */
+  rollToleranceDegrees: number;
+  /** 포즈 점수가 이보다 낮으면 포즈 안내를 한다(0~100). */
+  minPoseScore: number;
+  /** 포즈 안내를 끄려면 합격선보다 이만큼 더 높아야 한다. */
+  poseReleaseMargin: number;
+  /**
+   * 완충: 이미 안내 중인 항목은 허용 오차의 이 비율 안으로 들어와야 꺼진다.
+   * 폰을 든 손이 화면의 2%쯤 천천히 흔들려도 켜졌다 꺼졌다 하지 않으려면 0.5가 필요했다(떨림 시험으로 확인).
+   */
+  releaseFactor: number;
+  /** 차이가 허용 오차의 이 배수를 넘으면 "많이"로 본다. */
+  largeFactor: number;
+  /** 관절 점을 믿는 최소 자신감 점수. */
+  minLandmarkConfidence: number;
+};
+
+export const DEFAULT_GUIDANCE_CONFIG: GuidanceConfig = {
+  scaleTolerance: 0.1,
+  offsetToleranceX: 0.06,
+  offsetToleranceY: 0.06,
+  rollToleranceDegrees: 3,
+  minPoseScore: 75,
+  poseReleaseMargin: 5,
+  releaseFactor: 0.5,
+  largeFactor: 2.5,
+  minLandmarkConfidence: 0.4,
+};
+
+/** segments 몸의 여러 부위 길이, few 어깨너비처럼 덜 정확한 부위 몇 개, torso 몸통 길이, box 사람 틀 높이, box-width 사람 틀 너비, box-cut 위아래가 다 잘릴 만큼 가까움. */
+export type ScaleBasis = 'segments' | 'torso' | 'few' | 'box' | 'box-width' | 'box-cut' | 'unknown';
+
+/** 개발용 화면과 채점 결과에 적는 이름. */
+export const SCALE_BASIS_NAMES: Record<ScaleBasis, string> = {
+  segments: '몸 부위 길이', torso: '몸통 길이', few: '부위 몇 개', box: '사람 틀 높이', 'box-width': '사람 틀 너비', 'box-cut': '위아래 잘림', unknown: '못 잼',
+};
+
+export type Measurement =
+  | { status: 'no-person' }
+  | {
+    status: 'measured';
+    /** 지금 사람 크기 ÷ 레퍼런스 사람 크기. 1보다 작으면 멀리서 찍고 있다는 뜻. */
+    scaleRatio: number;
+    /** 크기를 무엇으로 쟀는지. unknown이면 잴 자가 없어서 거리는 말하지 않는다(scaleRatio는 1). */
+    scaleBasis: ScaleBasis;
+    /** 양수면 사람이 레퍼런스보다 오른쪽에 있다. */
+    horizontalOffset: number;
+    /** 양수면 사람이 레퍼런스보다 아래에 있다. */
+    verticalOffset: number;
+    /** 세로 위치를 무엇으로 쟀는지. 몸통 가운데, 어깨 높이, 코, 사람 틀 윗변 순으로 양쪽 모두에서 잴 수 있는 첫 번째를 쓴다. */
+    verticalBasis: 'torso' | 'shoulders' | 'nose' | 'box';
+    /** 양수면 폰이 오른쪽으로 기울었다. 센서 값이 없으면 null. */
+    rollOffset: number | null;
+    /** 포즈가 닮은 정도(0~100). 믿을 만큼 잴 수 없으면 null. */
+    poseScore: number | null;
+    /** 포즈에서 가장 많이 다른 부위. 포즈 안내 문장을 고를 때 쓴다. */
+    poseFocus: LimbFocus | null;
+    /** 비교한 모든 부위의 차이. 포즈를 못 쟀으면 빈 목록. */
+    poseLimbs: LimbFocus[];
+    /** 지금 화면에서 사람이 어디까지 나왔는지. */
+    crop: CropKind;
+  };
+
+export type Choice = { instruction: InstructionId; strength: Strength };
+
+export type Evaluation = Choice & { measurement: Measurement; matchPercent: number | null };
+
+function centerX(box: NormalizedBox): number {
+  return box.x + box.width / 2;
+}
+
+type Landmarks = Observation['landmarks'];
+
+/** 크기를 재는 자로 쓰는 부위. 양쪽 사진에서 모두 또렷한 것만 쓴다. */
+const RULERS: [PoseJoint, PoseJoint][] = [
+  ['leftShoulder', 'leftHip'], ['rightShoulder', 'rightHip'],
+  ['leftShoulder', 'leftElbow'], ['leftElbow', 'leftWrist'], ['rightShoulder', 'rightElbow'], ['rightElbow', 'rightWrist'],
+  ['leftHip', 'leftKnee'], ['leftKnee', 'leftAnkle'], ['rightHip', 'rightKnee'], ['rightKnee', 'rightAnkle'],
+];
+/** 어깨너비와 골반너비는 몸을 조금만 돌려도 좁아 보인다. 그래서 팔다리까지 5개 이상 모여 가운데 값이 버텨 줄 때만 함께 쓴다. */
+const WIDTH_RULERS: [PoseJoint, PoseJoint][] = [['leftShoulder', 'rightShoulder'], ['leftHip', 'rightHip']];
+/** 자가 이보다 적으면 팔 하나만 굽혀도 크기가 틀어져서 쓰지 않는다. */
+const MIN_RULERS = 5;
+/** 레퍼런스에서 이보다 짧게 보이는 부위는 자로 쓰지 않는다(사진 높이의 2%). */
+const MIN_RULER_LENGTH = 0.02;
+const TORSO_JOINTS = ['leftShoulder', 'rightShoulder', 'leftHip', 'rightHip'] as const;
+
+function average(values: number[]): number {
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+/** 가운데 값. 자세가 달라져 한두 부위가 짧거나 길게 보여도 끌려가지 않는다. */
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+/** 부위마다 "지금 길이 ÷ 레퍼런스 길이". */
+function lengthRatios(reference: Landmarks, live: Landmarks, rulers: [PoseJoint, PoseJoint][], aspect: number, confidence: number): number[] {
+  const length = (landmarks: Landmarks, from: PoseJoint, to: PoseJoint) => {
+    const a = landmarks[from], b = landmarks[to];
+    return confidentPoint(a, confidence) && confidentPoint(b, confidence) ? Math.hypot((a.x - b.x) * aspect, a.y - b.y) : null;
+  };
+  return rulers.flatMap(([from, to]) => {
+    const before = length(reference, from, to), now = length(live, from, to);
+    return before != null && now != null && before >= MIN_RULER_LENGTH ? [now / before] : [];
+  });
+}
+
+/**
+ * 지금 사람 크기 ÷ 레퍼런스 사람 크기. 믿을 만한 자부터 차례로 쓴다.
+ * 몸 부위 여러 개 → 몸통 → 사람 틀 높이 → 사람 틀 너비 → 남은 부위 몇 개 → 못 잼.
+ * 사람 틀은 손에 든 물건이나 발밑 물건까지 들어가기도 해서 관절보다 덜 정확하다.
+ */
+function sizeDifference(recipe: Recipe, view: ProjectedObservation, person: NormalizedBox, config: GuidanceConfig): { ratio: number; basis: ScaleBasis } {
+  const live = view.landmarks;
+  const confidence = config.minLandmarkConfidence;
+  const all = lengthRatios(recipe.landmarks, live, [...RULERS, ...WIDTH_RULERS], recipe.aspect, confidence);
+  if (all.length >= MIN_RULERS) return { ratio: median(all), basis: 'segments' };
+  const torso = lengthRatios(recipe.landmarks, live, RULERS.slice(0, 2), recipe.aspect, confidence);
+  if (torso.length > 0) return { ratio: average(torso), basis: 'torso' };
+
+  // 화면에 잘린 틀은 가까이 가도 더 커지지 않아서 자가 될 수 없다.
+  // 지금 화면 쪽은 비교 틀이 아니라 카메라 장면 가장자리에서 잘렸는지를 본다. 카메라는 비교 틀보다 넓게 보기 때문에,
+  // 비교 틀 밖으로 조금 나간 머리나 발도 카메라에는 다 보인다.
+  const now = cutSides(person), before = cutSides(recipe.subject);
+  const fullHeight = view.fullPersonHeight ?? person.height, fullWidth = view.fullPersonWidth ?? person.width;
+  if (!view.clippedVertically && !before.top && !before.bottom) {
+    return { ratio: fullHeight / recipe.subject.height, basis: 'box' };
+  }
+  if (!before.left && !before.right) {
+    const ratio = fullWidth / recipe.subject.width;
+    // 양옆까지 잘렸으면 보이는 너비는 실제보다 좁다. 그래도 레퍼런스보다 넓다면 "더 가깝다"는 것은 확실하다.
+    if (!view.clippedHorizontally || ratio > 1) return { ratio, basis: 'box-width' };
+  }
+  if (all.length > 0) return { ratio: median(all), basis: 'few' };
+  // 레퍼런스에는 위아래 여백이 있는데 지금은 양쪽이 다 잘렸으면 너무 가까운 것이다.
+  if (now.top && now.bottom && !before.top && !before.bottom) {
+    return { ratio: Math.max(person.height / recipe.subject.height, 1 + config.scaleTolerance * 1.5), basis: 'box-cut' };
+  }
+  return { ratio: 1, basis: 'unknown' };
+}
+
+const EDGE = 0.01;
+function cutSides(box: NormalizedBox) {
+  return { top: box.y <= EDGE, bottom: box.y + box.height >= 1 - EDGE, left: box.x <= EDGE, right: box.x + box.width >= 1 - EDGE };
+}
+
+/**
+ * 사람이 레퍼런스 자리에서 얼마나 옮겨져 있는지.
+ * 양쪽 사진에서 똑같이 보이는 어깨와 골반끼리만 견준다. 한쪽에서 관절 하나가 안 보인다고 가운데가 옮겨진 것처럼 재지 않기 위해서다.
+ * 어깨도 골반도 안 보이면 가로는 사람 틀 가운데, 세로는 코(없으면 사람 틀 윗변)로 잰다.
+ */
+function positionDifference(recipe: Recipe, live: Landmarks, person: NormalizedBox, confidence: number) {
+  // person은 비교 틀에 맞춰 자르기 전의 사람 틀이다. 잘라 낸 틀은 머리가 틀 위로 나가도 0에서 멈춰서 "카메라를 위로"를 못 낸다.
+  const shifts = TORSO_JOINTS.flatMap((name) => {
+    const before = recipe.landmarks[name], now = live[name];
+    return confidentPoint(before, confidence) && confidentPoint(now, confidence) ? [{ name, x: now.x - before.x, y: now.y - before.y }] : [];
+  });
+  if (shifts.length > 0) {
+    return {
+      x: average(shifts.map((shift) => shift.x)), y: average(shifts.map((shift) => shift.y)),
+      verticalBasis: shifts.some((shift) => shift.name.endsWith('Hip')) ? 'torso' as const : 'shoulders' as const,
+    };
+  }
+  const x = centerX(person) - centerX(recipe.subject);
+  const nose = noseY(live, confidence);
+  return recipe.noseY != null && nose != null
+    ? { x, y: nose - recipe.noseY, verticalBasis: 'nose' as const }
+    : { x, y: person.y - recipe.subject.y, verticalBasis: 'box' as const };
+}
+
+/** 레시피와 지금 화면의 차이를 항목별로 잰다. AI가 아니라 단순 계산이다. */
+export function measure(
+  recipe: Recipe,
+  observation: Observation,
+  config: GuidanceConfig = DEFAULT_GUIDANCE_CONFIG,
+): Measurement {
+  const live = projectIntoGuide(observation, recipe.aspect);
+  if (!live.person) return { status: 'no-person' };
+
+  const confidence = config.minLandmarkConfidence;
+  const liveCrop = classifyCrop(live.landmarks, confidence);
+
+  const size = sizeDifference(recipe, live, live.person, config);
+  const position = positionDifference(recipe, live.landmarks, live.fullPerson ?? live.person, confidence);
+
+  const rollOffset = typeof live.rollDegrees === 'number' ? live.rollDegrees - recipe.rollDegrees : null;
+
+  // 포즈: 팔다리가 뻗은 방향을 비교한다. 양쪽 모두에서 또렷하게 보이는 부위만 본다.
+  const limbs = compareLimbs(recipe.landmarks, live.landmarks, recipe.aspect, confidence);
+  const poseScore = limbs.status === 'compared' ? limbs.score : null;
+  const poseFocus = limbs.status === 'compared' ? limbs.worst : null;
+  const poseLimbs = limbs.status === 'compared' ? limbs.limbs : [];
+
+  return {
+    status: 'measured',
+    scaleRatio: size.ratio,
+    scaleBasis: size.basis,
+    horizontalOffset: position.x,
+    verticalOffset: position.y,
+    verticalBasis: position.verticalBasis,
+    rollOffset,
+    poseScore,
+    poseFocus,
+    poseLimbs,
+    crop: liveCrop,
+  };
+}
+
+/**
+ * 차이 중에서 지금 말할 한 가지를 고른다.
+ * 순서는 거리, 좌우, 위아래, 기울기, 포즈다. 큰 것부터 맞춰야 뒤의 안내가 의미가 있다.
+ * active는 지금 화면에 떠 있는 안내다. 떠 있는 안내는 조금 더 깐깐한 선을 넘어야 꺼진다(완충).
+ */
+export function chooseInstruction(
+  measurement: Measurement,
+  config: GuidanceConfig = DEFAULT_GUIDANCE_CONFIG,
+  active: InstructionId | null = null,
+): Choice {
+  if (measurement.status === 'no-person') return { instruction: 'no-person', strength: 'small' };
+
+  const limit = (base: number, id: InstructionId) => (active === id ? base * config.releaseFactor : base);
+  const strength = (deviation: number, base: number): Strength => (
+    Math.abs(deviation) > base * config.largeFactor ? 'large' : 'small'
+  );
+  const pick = (instruction: InstructionId, deviation: number, base: number): Choice => (
+    { instruction, strength: strength(deviation, base) }
+  );
+
+  const scale = measurement.scaleRatio - 1;
+  if (scale < -limit(config.scaleTolerance, 'move-closer')) return pick('move-closer', scale, config.scaleTolerance);
+  if (scale > limit(config.scaleTolerance, 'move-back')) return pick('move-back', scale, config.scaleTolerance);
+
+  const horizontal = measurement.horizontalOffset;
+  if (horizontal > limit(config.offsetToleranceX, 'pan-camera-right')) {
+    return pick('pan-camera-right', horizontal, config.offsetToleranceX);
+  }
+  if (horizontal < -limit(config.offsetToleranceX, 'pan-camera-left')) {
+    return pick('pan-camera-left', horizontal, config.offsetToleranceX);
+  }
+
+  const vertical = measurement.verticalOffset;
+  if (vertical > limit(config.offsetToleranceY, 'tilt-camera-down')) {
+    return pick('tilt-camera-down', vertical, config.offsetToleranceY);
+  }
+  if (vertical < -limit(config.offsetToleranceY, 'tilt-camera-up')) {
+    return pick('tilt-camera-up', vertical, config.offsetToleranceY);
+  }
+
+  const roll = measurement.rollOffset;
+  if (roll != null) {
+    if (roll > limit(config.rollToleranceDegrees, 'level-tilted-right')) {
+      return pick('level-tilted-right', roll, config.rollToleranceDegrees);
+    }
+    if (roll < -limit(config.rollToleranceDegrees, 'level-tilted-left')) {
+      return pick('level-tilted-left', roll, config.rollToleranceDegrees);
+    }
+  }
+
+  // 포즈 점수를 못 쟀으면 틀린 말을 하는 대신 조용히 넘어간다.
+  if (measurement.poseScore != null) {
+    const passLine = config.minPoseScore + (active === 'adjust-pose' ? config.poseReleaseMargin : 0);
+    if (measurement.poseScore < passLine) return { instruction: 'adjust-pose', strength: 'small' };
+  }
+
+  return { instruction: 'hold', strength: 'small' };
+}
+
+/** 화면에 보여 줄 일치도(0~100). 합격 판정에는 쓰지 않고 보여 주기만 한다. */
+export function matchPercent(
+  measurement: Measurement,
+  config: GuidanceConfig = DEFAULT_GUIDANCE_CONFIG,
+): number | null {
+  if (measurement.status === 'no-person') return null;
+  const error = (deviation: number, tolerance: number) => Math.min(1, Math.abs(deviation) / (tolerance * 4));
+  const errors = [
+    error(measurement.scaleRatio - 1, config.scaleTolerance),
+    error(measurement.horizontalOffset, config.offsetToleranceX),
+    error(measurement.verticalOffset, config.offsetToleranceY),
+  ];
+  if (measurement.rollOffset != null) errors.push(error(measurement.rollOffset, config.rollToleranceDegrees));
+
+  const worst = Math.max(...errors);
+  const mean = errors.reduce((sum, value) => sum + value, 0) / errors.length;
+  const composition = 100 * (1 - (worst + mean) / 2);
+  const combined = measurement.poseScore == null
+    ? composition
+    : composition * 0.7 + measurement.poseScore * 0.3;
+  return Math.max(0, Math.min(100, Math.round(combined)));
+}
+
+/** 한 장면만 놓고 판정한다. 완충 없이 바로 답이 나와서 정답 시험지 채점에 쓴다. */
+export function evaluateOnce(
+  recipe: Recipe,
+  observation: Observation,
+  config: GuidanceConfig = DEFAULT_GUIDANCE_CONFIG,
+): Evaluation {
+  const measurement = measure(recipe, observation, config);
+  return { ...chooseInstruction(measurement, config), measurement, matchPercent: matchPercent(measurement, config) };
+}

@@ -1,0 +1,24 @@
+{
+  "name": "insta-shot-pose-detector",
+  "version": "0.1.0",
+  "description": "On-device iOS body pose detection for Insta Shot.",
+  "license": "0BSD",
+  "main": "src/index.ts",
+  "react-native": "src/index.ts",
+  "files": [
+    "ios",
+    "nitrogen",
+    "nitro.json",
+    "PoseDetector.podspec",
+    "react-native.config.js",
+    "src"
+  ],
+  "peerDependencies": {
+    "react-native": "*",
+    "react-native-nitro-modules": "*",
+    "react-native-vision-camera": ">=5"
+  },
+  "scripts": {
+    "codegen": "nitrogen"
+  }
+}

@@ -1,0 +1,95 @@
+import { DEFAULT_GUIDANCE_CONFIG, evaluateOnce, type GuidanceConfig, type InstructionId, type Strength } from './guidance.ts';
+import type { Observation } from './observation.ts';
+import type { LimbFocus } from './pose-limbs.ts';
+import type { Recipe } from './recipe.ts';
+
+/**
+ * 찍은 사진 한 장을 레퍼런스와 비교해서 "무엇이 얼마나 달랐는지"를 정리한다.
+ * 촬영 중 안내와 똑같은 규칙(guidance.ts)을 쓰되, 한 가지만 고르지 않고 어긋난 것을 전부 모은다.
+ * 결과 화면의 한 줄 평가와, 여러 장 중 잘 나온 사진 고르기에 쓴다. AI가 아니라 단순 계산이다.
+ */
+
+/** 어긋난 항목. 사진에 보이는 그대로 적는다(사람이 작다, 왼쪽에 있다). */
+export type ReviewPoint = 'person-small' | 'person-large' | 'person-left' | 'person-right' | 'person-high' | 'person-low' | 'pose-differs';
+
+export type ReviewFinding = {
+  point: ReviewPoint;
+  /** 합격선의 몇 배나 어긋났는지. 1을 넘으면 어긋난 것이고, 클수록 심하다. */
+  severity: number;
+  /** 화면에 보여 줄 크기(%). 크기는 "몇 % 작다", 위치는 "화면의 몇 %", 포즈는 포즈 점수. */
+  amountPercent: number;
+};
+
+/** match: 합격선 안. close: 조금 벗어남. different: 많이 벗어남. */
+export type ReviewLevel = 'match' | 'close' | 'different';
+
+export type ShotReview =
+  | { status: 'no-person' }
+  | {
+    status: 'reviewed';
+    level: ReviewLevel;
+    /** 0~100. 촬영 화면의 일치도와 같은 계산. */
+    matchPercent: number;
+    /** 어긋난 항목. 심한 것부터. 다 맞으면 빈 목록. */
+    findings: ReviewFinding[];
+    /** 다시 찍는다면 먼저 고칠 것. 다 맞으면 'hold'. */
+    nextInstruction: InstructionId;
+    nextStrength: Strength;
+    /** 포즈가 어긋났을 때 가장 다른 부위. */
+    poseFocus: LimbFocus | null;
+  };
+
+export function reviewShot(
+  recipe: Recipe,
+  observation: Observation,
+  config: GuidanceConfig = DEFAULT_GUIDANCE_CONFIG,
+): ShotReview {
+  const evaluation = evaluateOnce(recipe, observation, config);
+  const measurement = evaluation.measurement;
+  if (measurement.status === 'no-person' || evaluation.matchPercent == null) return { status: 'no-person' };
+
+  const findings: ReviewFinding[] = [];
+  const add = (point: ReviewPoint, deviation: number, tolerance: number) => {
+    const severity = Math.abs(deviation) / tolerance;
+    if (severity > 1) findings.push({ point, severity, amountPercent: Math.round(Math.abs(deviation) * 100) });
+  };
+  const scale = measurement.scaleRatio - 1;
+  add(scale < 0 ? 'person-small' : 'person-large', scale, config.scaleTolerance);
+  add(measurement.horizontalOffset < 0 ? 'person-left' : 'person-right', measurement.horizontalOffset, config.offsetToleranceX);
+  add(measurement.verticalOffset < 0 ? 'person-high' : 'person-low', measurement.verticalOffset, config.offsetToleranceY);
+  if (measurement.poseScore != null && measurement.poseScore < config.minPoseScore) {
+    // 포즈 점수는 100점 만점이라 다른 항목과 단위가 다르다. 합격선에서 0점까지를 "합격선의 1배에서 largeFactor배"로 편다.
+    const shortfall = (config.minPoseScore - measurement.poseScore) / config.minPoseScore;
+    findings.push({ point: 'pose-differs', severity: 1 + shortfall * (config.largeFactor - 1), amountPercent: Math.round(measurement.poseScore) });
+  }
+  findings.sort((a, b) => b.severity - a.severity);
+
+  const worst = findings[0]?.severity ?? 0;
+  const level: ReviewLevel = findings.length === 0 ? 'match' : worst <= config.largeFactor && findings.length <= 2 ? 'close' : 'different';
+  return {
+    status: 'reviewed',
+    level,
+    matchPercent: evaluation.matchPercent,
+    findings,
+    nextInstruction: evaluation.instruction,
+    nextStrength: evaluation.strength,
+    poseFocus: evaluation.instruction === 'adjust-pose' ? measurement.poseFocus : null,
+  };
+}
+
+export type RankedShot = { index: number; review: ShotReview };
+
+/**
+ * 여러 장을 레퍼런스와 가까운 순서로 줄 세운다. 사람을 못 찾은 사진은 맨 뒤로 간다.
+ * 점수가 같으면 먼저 찍은 사진이 앞이다.
+ */
+export function rankShots(
+  recipe: Recipe,
+  observations: Observation[],
+  config: GuidanceConfig = DEFAULT_GUIDANCE_CONFIG,
+): RankedShot[] {
+  const score = (review: ShotReview) => (review.status === 'reviewed' ? review.matchPercent : -1);
+  return observations
+    .map((observation, index) => ({ index, review: reviewShot(recipe, observation, config) }))
+    .sort((a, b) => score(b.review) - score(a.review) || a.index - b.index);
+}
