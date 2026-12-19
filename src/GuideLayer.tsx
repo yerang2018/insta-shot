@@ -10,7 +10,8 @@ const GREEN = '#30D158';
 const YELLOW = '#FFD60A';
 
 /**
- * 카메라 화면 위의 안내: 레퍼런스와 같은 비율의 틀, 목표 사람 틀, 한 줄 안내, 수평선.
+ * 카메라 화면 위의 안내: 목표 사람 틀, 한 줄 안내, 수평선(설정에서 켰을 때만).
+ * 레퍼런스 비율 바깥을 어둡게 덮지 않는다. 기본 카메라에 없는 표시라 예랑님이 빼 달라고 했다(2026-12-20).
  * 폰을 가로로 들면 rotation만큼 돌려 그려서 글자와 틀이 항상 똑바로 보인다.
  */
 export default function GuideLayer({ width, height, frameAspect, rotation, recipe, phrase, ready, rollDegrees, showLevel, limb, debug }: {
@@ -34,12 +35,6 @@ export default function GuideLayer({ width, height, frameAspect, rotation, recip
   const level = rollDegrees != null && Math.abs(rollDegrees) < 1;
 
   return <View pointerEvents="none" style={[s.layer, { width: w, height: h, left: (width - w) / 2, top: (height - h) / 2, transform: [{ rotate: `${rotation}deg` }] }]}>
-    {box && <>
-      <View style={[s.shade, { left: 0, right: 0, top: 0, height: Math.max(0, box.top) }]} />
-      <View style={[s.shade, { left: 0, right: 0, bottom: 0, height: Math.max(0, h - box.top - box.height) }]} />
-      <View style={[s.shade, { left: 0, width: Math.max(0, box.left), top: box.top, height: box.height }]} />
-      <View style={[s.shade, { right: 0, width: Math.max(0, w - box.left - box.width), top: box.top, height: box.height }]} />
-    </>}
     {target && <View style={[s.target, target]}>
       {([['Left', 'Top'], ['Right', 'Top'], ['Left', 'Bottom'], ['Right', 'Bottom']] as const).map(([side, edge]) => <View key={side + edge} style={[s.corner, {
         [side.toLowerCase()]: 0, [edge.toLowerCase()]: 0, borderColor: color,
@@ -66,7 +61,7 @@ function Segment({ from, to }: { from: { x: number; y: number }; to: { x: number
 }
 
 const s = StyleSheet.create({
-  layer: { position: 'absolute' }, shade: { position: 'absolute', backgroundColor: '#00000073' },
+  layer: { position: 'absolute' },
   target: { position: 'absolute' }, corner: { position: 'absolute', width: 26, height: 26 },
   limb: { position: 'absolute', height: 8, borderRadius: 4, backgroundColor: '#FFD60ACC' },
   levelRow: { position: 'absolute', top: '50%', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6 },

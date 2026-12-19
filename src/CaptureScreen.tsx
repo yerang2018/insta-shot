@@ -34,7 +34,7 @@ export type CameraSettings = {
   zoom: number | null;
 };
 export const DEFAULT_CAMERA_SETTINGS: CameraSettings = {
-  flash: 'off', timer: 0, grid: true, level: true, guideOn: true, overlay: false, debugOn: false, zoom: null,
+  flash: 'off', timer: 0, grid: true, level: false, guideOn: true, overlay: false, debugOn: false, zoom: null,
 };
 
 type Shown = Pick<GuidanceOutput, 'phrase' | 'ready'>;

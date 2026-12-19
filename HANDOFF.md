@@ -2,6 +2,12 @@
 
 Read DESIGN.md (Korean blueprint, source of truth), then AGENTS.md, before changes. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-20 early morning: level line off by default, side shading removed (Claude, cloud session)
+
+- 예랑님 asked after seeing the phone: no level line, and no translucent left/right bands. The level line is now off by default (still in the six-dot panel). `GuideLayer` no longer shades outside the reference-ratio frame; only the target corner marks remain.
+- She also wants the top and bottom bands to be see-through like the stock camera. Not done: our feed is only the 4:3 photo area, so there is nothing to show behind the bands without zooming the preview and cropping the photo. Options to be brought to her.
+- Verified: typecheck and tests. Not seen on a phone.
+
 ## 2026-12-19 evening: capture screen matched to the second stock-camera screenshot (Claude, cloud session, no phone or Mac)
 
 - 예랑님 sent a new stock Camera screenshot and asked for the same design. `src/CaptureScreen.tsx` now follows it: shutter alone in its row, a pill at the top right above the preview (reference photo, flash, overlay toggle, six-dot settings), VIDEO/PHOTO mode pill, sizes and positions measured from the screenshot (see DESIGN.md).
