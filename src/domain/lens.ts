@@ -14,3 +14,25 @@ export function lensPresets(hasUltraWide: boolean, minZoom: number, switchFactor
     return { label: String(shown).replace(/^0\./, '.'), zoom };
   });
 }
+
+/** 두 손가락으로 확대할 때 화면에 보이는 배율의 최대. 기본 카메라의 디지털 확대와 비슷하게 잡았다. */
+export const MAX_SHOWN_ZOOM = 5;
+
+/** 두 손가락 사이가 ratio배로 벌어졌을 때의 새 카메라 배율. 폰이 되는 범위 안으로 자른다. */
+export function nextPinchZoom(startZoom: number, ratio: number, minZoom: number, maxZoom: number): number {
+  if (!Number.isFinite(ratio) || ratio <= 0) return startZoom;
+  return Math.min(maxZoom, Math.max(minZoom, startZoom * ratio));
+}
+
+/** 지금 배율이 어느 렌즈 버튼에 속하는지. 그 버튼의 배율 이상인 것 중 가장 큰 버튼이다. 없으면 -1. */
+export function activeLensIndex(lenses: readonly LensPreset[], zoom: number): number {
+  let index = -1;
+  lenses.forEach((lens, at) => { if (zoom >= lens.zoom - 0.005) index = at; });
+  return index;
+}
+
+/** 켜진 렌즈 버튼에 쓰는 글자. 딱 그 렌즈 배율이면 원래 글자, 확대 중이면 "1.4"처럼 지금 배율. */
+export function shownZoomLabel(lens: LensPreset, zoom: number, oneX: number): string {
+  if (Math.abs(zoom - lens.zoom) < 0.005 || oneX <= 0) return lens.label;
+  return String(Math.round(zoom / oneX * 10) / 10).replace(/^0\./, '.');
+}
