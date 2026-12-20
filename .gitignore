@@ -36,3 +36,4 @@ scripts/cloud-eye/work/
 scripts/cloud-eye/venv/
 scripts/cloud-eye/__pycache__/
 *.task
+scripts/screen-test/photos/
