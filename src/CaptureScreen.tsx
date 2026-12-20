@@ -66,17 +66,19 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
   const oneX = lenses.find((lens) => lens.label === '1')?.zoom ?? device?.minZoom ?? 1;
   const activeZoom = (facing === 'back' ? settings.zoom : null) ?? oneX;
   // 두 손가락으로 벌리면 확대, 오므리면 축소. 기본 카메라처럼 화면의 5배까지만 간다.
-  const pinch = useRef({ minZoom: 1, maxZoom: 1, zoom: 1, enabled: false, startDistance: 0, startZoom: 1, width, onSettings });
+  const pinch = useRef({ minZoom: 1, maxZoom: 1, zoom: 1, enabled: false, overlay: false, startDistance: 0, startZoom: 1, width, onSettings });
   pinch.current.width = width;
   pinch.current.minZoom = device?.minZoom ?? 1;
   pinch.current.maxZoom = Math.max(device?.minZoom ?? 1, Math.min(device?.maxZoom ?? 1, oneX * MAX_SHOWN_ZOOM));
   pinch.current.zoom = activeZoom;
+  // 겹쳐보기를 켜면 두 손가락은 레퍼런스 크기를 바꾸는 데 쓴다.
   pinch.current.enabled = facing === 'back' && device != null;
+  pinch.current.overlay = overlay;
   pinch.current.onSettings = onSettings;
   const pinchResponder = useMemo(() => PanResponder.create({
     // 한 손가락은 가로채지 않는다. 눌러서 초점 맞추기와 배율 버튼이 그대로 동작해야 한다.
     onStartShouldSetPanResponder: () => false,
-    onMoveShouldSetPanResponder: (event) => pinch.current.enabled && event.nativeEvent.touches.length === 2,
+    onMoveShouldSetPanResponder: (event) => pinch.current.enabled && !pinch.current.overlay && event.nativeEvent.touches.length === 2,
     onPanResponderGrant: (event) => { pinch.current.startDistance = touchDistance(event.nativeEvent.touches); pinch.current.startZoom = pinch.current.zoom; },
     onPanResponderMove: (event) => {
       const state = pinch.current;

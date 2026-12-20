@@ -8,6 +8,7 @@ Read DESIGN.md (Korean blueprint, source of truth), then AGENTS.md, before chang
 - Line: `maxBlur` 0.52, release 0.48. Evidence on the Mac with photos shrunk to about live size: 61 sharp pictures all at or below 0.413; the same with Gaussian blur radius 3 and 5: 119 of 120 above 0.52. Three real phone shots: sharp 0.40, slightly soft 0.48 (passes), clearly blurred 0.72 (caught).
 - **Not verified: blur values from live video frames.** If green never lights on a sharp scene, live frames are softer than stills and the line must go up; if it lights on soft scenes, lower it.
 - Likely cause of the blur itself: the phone was too close to the MacBook screen. Not proven.
+- Zoom from PRs 7 and 8 (pinch, drag on the lens buttons) reviewed on the Mac. Fixed: with the reference overlay on, the preview's pinch took the two-finger gesture away from the overlay's resize. High zoom may soften the live frame enough to trigger `refocus`; not checked. Front camera has no zoom yet.
 - Known weak spot found with an upper-body stock photo (one photo only, graded on the Mac): moved closer gives "no person", shifted down gives "much closer". Not fixed.
 
 ## 2026-12-20 evening: first live green light, reference cautions (Claude, cloud session)
