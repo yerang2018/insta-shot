@@ -49,6 +49,12 @@ export const READING_PHRASES = {
   unsupported: '실시간 안내는 아직 아이폰에서만 돼요',
 } as const;
 
+/** 사람은 찾았지만 따라 찍기 어려울 수 있는 레퍼런스에 덧붙이는 주의. */
+export const CAUTION_PHRASES = {
+  screenshot: '화면 캡처 같아요. 한 사람만 나온 원본 사진으로 바꾸면 더 잘 맞아요',
+  'no-joints': '팔다리가 잘 안 보여서 크기와 위치만 안내해요. 상반신이나 전신이 나온 사진이면 포즈도 안내해요',
+} as const;
+
 /** 촬영 화면의 레퍼런스 창에서, 사진을 제대로 읽었을 때. */
 export const FOLLOWING_PHRASE = '이 사진에 맞춰 안내하고 있어요';
 

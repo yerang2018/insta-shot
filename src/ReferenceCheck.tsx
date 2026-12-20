@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { CROP_PHRASES, READING_PHRASES } from './domain/phrases';
+import { CAUTION_PHRASES, CROP_PHRASES, READING_PHRASES } from './domain/phrases';
+import { referenceCaution } from './domain/reference-caution';
 import type { Photo } from './domain/session';
 import ObservationMarks from './ObservationMarks';
 import type { ReferenceReading } from './useReferenceReadings';
@@ -8,6 +9,13 @@ import type { ReferenceReading } from './useReferenceReadings';
 export function readingPhrase(reading: ReferenceReading | undefined): string {
   if (!reading) return READING_PHRASES.reading;
   return READING_PHRASES[reading.status === 'unusable' ? reading.reason : reading.status];
+}
+
+/** 사람은 찾았지만 따라 찍기 어려울 수 있는 사진이면 그 이유를 한 줄로. 괜찮으면 null. */
+export function cautionPhrase(reading: ReferenceReading | undefined): string | null {
+  if (reading?.status !== 'ready') return null;
+  const caution = referenceCaution(reading.observation);
+  return caution ? CAUTION_PHRASES[caution] : null;
 }
 
 /** 레퍼런스 확인: 폰이 사진을 제대로 읽었는지 찍기 전에 보여 준다. */
@@ -21,8 +29,9 @@ export default function ReferenceCheck({ references, active, readings, onSelect 
   const aspect = observation?.frameAspect ?? active.width / active.height;
   const width = Math.min(area.width, area.height * aspect);
   const height = width / aspect;
-  const good = reading?.status === 'ready';
-  const bad = reading != null && !good && reading.status !== 'reading' && reading.status !== 'unsupported';
+  const caution = cautionPhrase(reading);
+  const good = reading?.status === 'ready' && !caution;
+  const bad = caution != null || (reading != null && reading.status !== 'ready' && reading.status !== 'reading' && reading.status !== 'unsupported');
 
   return <View style={s.root}>
     <View style={s.stage} onLayout={({ nativeEvent: { layout } }) => setArea({ width: layout.width, height: layout.height })}>
@@ -33,7 +42,7 @@ export default function ReferenceCheck({ references, active, readings, onSelect 
     </View>
     <View accessibilityLiveRegion="polite" style={[s.status, good && s.good, bad && s.bad]}>
       {reading?.status === 'reading' && <ActivityIndicator size="small" color="#777B70" />}
-      <Text style={s.statusText}>{readingPhrase(reading)}{good ? ` (${CROP_PHRASES[reading.recipe.crop]})` : ''}</Text>
+      <Text style={s.statusText}>{caution ?? readingPhrase(reading)}{good && reading?.status === 'ready' ? ` (${CROP_PHRASES[reading.recipe.crop]})` : ''}</Text>
     </View>
     {references.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.stripArea} contentContainerStyle={s.strip}>
       {references.map((photo, index) => <Pressable key={photo.id} accessibilityRole="button" accessibilityLabel={`레퍼런스 ${index + 1} 고르기`}

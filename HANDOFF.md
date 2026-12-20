@@ -2,6 +2,13 @@
 
 Read DESIGN.md (Korean blueprint, source of truth), then AGENTS.md, before changes. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-20 evening: first live green light, reference cautions (Claude, cloud session)
+
+- **First confirmation on the iPhone 13**: with a clean one-person reference, 예랑님 saw the guidance sentence and the green light. The shot pulled from the phone graded size 3%, position 3-4%, pose 97 with the same rules. It was a photo on a monitor, not a live person; a moving person is still unverified.
+- Earlier "no green light" was the references: a blog screenshot (model and hairdresser merged into one person), a video capture with the face covered (no joints), a face-only selfie (no joints).
+- Added `src/domain/reference-caution.ts`: a readable reference still gets a caution when it looks like a screenshot (aspect below 0.52) or has fewer than 4 confident joints. Shown on the reference check screen and in the capture screen's reference sheet. Verified by tests only, not on a phone.
+- Not covered: several people merged into one outline. `PoseReader.swift` does not report how many people it saw; adding a person count there would let the app warn. Needs the Mac.
+
 ## 2026-12-20 early morning: level line off by default, side shading removed (Claude, cloud session)
 
 - 예랑님 asked after seeing the phone: no level line, and no translucent left/right bands. The level line is now off by default (still in the six-dot panel). `GuideLayer` no longer shades outside the reference-ratio frame; only the target corner marks remain.
