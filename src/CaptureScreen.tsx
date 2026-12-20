@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, Image, Linking, Modal, PixelRatio, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Image, Linking, Modal, PanResponder, PixelRatio, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Accelerometer } from 'expo-sensors';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
@@ -8,7 +8,7 @@ import { Camera, CommonResolutions, useCameraDevice, useCameraPermission, useFra
 import { scheduleOnRN } from 'react-native-worklets';
 import { SCALE_BASIS_NAMES } from './domain/guidance';
 import { createGuidanceSession, type GuidanceOutput } from './domain/guidance-session';
-import { lensPresets } from './domain/lens';
+import { MAX_SHOWN_ZOOM, activeLensIndex, lensPresets, nextPinchZoom, shownZoomLabel } from './domain/lens';
 import { observationFromValues } from './domain/observation-values';
 import { FOLLOWING_PHRASE } from './domain/phrases';
 import type { Photo } from './domain/session';
@@ -62,7 +62,32 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
     ? lensPresets(device.physicalDevices.some((lens) => lens.type === 'ultra-wide-angle'), device.minZoom, device.zoomLensSwitchFactors)
     : [], [device]);
   const { flash, timer, grid, level, guideOn, overlay, debugOn } = settings;
-  const activeZoom = (facing === 'back' ? settings.zoom : null) ?? lenses.find((lens) => lens.label === '1')?.zoom ?? device?.minZoom ?? 1;
+  /** 화면에 "1"이라고 쓰는 배율의 카메라 값. 초광각이 있는 폰은 1이 아니다. */
+  const oneX = lenses.find((lens) => lens.label === '1')?.zoom ?? device?.minZoom ?? 1;
+  const activeZoom = (facing === 'back' ? settings.zoom : null) ?? oneX;
+  // 두 손가락으로 벌리면 확대, 오므리면 축소. 기본 카메라처럼 화면의 5배까지만 간다.
+  const pinch = useRef({ minZoom: 1, maxZoom: 1, zoom: 1, enabled: false, startDistance: 0, startZoom: 1, onSettings });
+  pinch.current.minZoom = device?.minZoom ?? 1;
+  pinch.current.maxZoom = Math.max(device?.minZoom ?? 1, Math.min(device?.maxZoom ?? 1, oneX * MAX_SHOWN_ZOOM));
+  pinch.current.zoom = activeZoom;
+  pinch.current.enabled = facing === 'back' && device != null;
+  pinch.current.onSettings = onSettings;
+  const pinchResponder = useMemo(() => PanResponder.create({
+    // 한 손가락은 가로채지 않는다. 눌러서 초점 맞추기와 배율 버튼이 그대로 동작해야 한다.
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponder: (event) => pinch.current.enabled && event.nativeEvent.touches.length === 2,
+    onPanResponderGrant: (event) => { pinch.current.startDistance = touchDistance(event.nativeEvent.touches); pinch.current.startZoom = pinch.current.zoom; },
+    onPanResponderMove: (event) => {
+      const state = pinch.current;
+      const touches = event.nativeEvent.touches;
+      if (touches.length !== 2) { state.startDistance = 0; return; }
+      const distance = touchDistance(touches);
+      // 손가락 하나를 뗐다가 다시 댄 뒤에는 그 자리에서 다시 시작한다.
+      if (state.startDistance <= 0) { state.startDistance = distance; state.startZoom = state.zoom; return; }
+      const zoom = nextPinchZoom(state.startZoom, distance / state.startDistance, state.minZoom, state.maxZoom);
+      if (Math.abs(zoom - state.zoom) / state.zoom >= 0.01) state.onSettings({ zoom });
+    },
+  }), []);
 
   const [running, setRunning] = useState(false);
   // 앞뒤를 바꾸는 동안에는 이전 카메라가 아직 연결돼 있다. 그때 새 배율을 보내거나 셔터를 누르면 안 된다.
@@ -235,7 +260,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
       : guideOn && reading && reading.status !== 'ready' ? readingPhrase(reading) : null;
 
   return <View style={s.root}>
-    <View style={[s.preview, { top: previewTop, width, height: previewHeight }]}>
+    <View style={[s.preview, { top: previewTop, width, height: previewHeight }]} {...pinchResponder.panHandlers}>
       {hasPermission && device ? <Camera style={StyleSheet.absoluteFill} device={device} isActive outputs={outputs} zoom={switching ? undefined : activeZoom} resizeMode="cover"
         enableNativeTapToFocusGesture onConfigured={() => setConnectedId(device.id)}
         onStarted={() => setRunning(true)} onStopped={() => { setRunning(false); live.current.session?.reset(); setShown(null); setLimb(null); }}
@@ -256,10 +281,10 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
       {countdown != null && <View pointerEvents="none" style={s.countdownArea}><Text style={[s.countdown, iconTurn]}>{countdown}</Text></View>}
       {switching && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000' }]} />}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: blink }]} />
-      {lenses.length > 1 && <View style={[s.lensRow, { bottom: width * 0.038, transform: [{ translateX: lensShift }] }]} pointerEvents="box-none">{lenses.map((lens) => {
-        const on = Math.abs(lens.zoom - activeZoom) < 0.01;
+      {lenses.length > 1 && <View style={[s.lensRow, { bottom: width * 0.038, transform: [{ translateX: lensShift }] }]} pointerEvents="box-none">{lenses.map((lens, index) => {
+        const on = index === activeLensIndex(lenses, activeZoom);
         return <Pressable key={lens.label} accessibilityRole="button" accessibilityLabel={`${lens.label}배`} accessibilityState={{ selected: on }} hitSlop={8}
-          onPress={() => onSettings({ zoom: lens.zoom })} style={[s.lens, { width: pill.lens, height: pill.lens, borderRadius: pill.lens / 2 }, on && s.lensOn]}><Text style={[s.lensText, { fontSize: width * 0.039 }, on && { color: YELLOW }, iconTurn]}>{lens.label}{on ? '×' : ''}</Text></Pressable>;
+          onPress={() => onSettings({ zoom: lens.zoom })} style={[s.lens, { width: pill.lens, height: pill.lens, borderRadius: pill.lens / 2 }, on && s.lensOn]}><Text style={[s.lensText, { fontSize: width * 0.039 }, on && { color: YELLOW }, iconTurn]}>{on ? `${shownZoomLabel(lens, activeZoom, oneX)}×` : lens.label}</Text></Pressable>;
       })}</View>}
     </View>
 
@@ -335,6 +360,11 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
       </ScrollView>}
     </Sheet>
   </View>;
+}
+
+function touchDistance(touches: readonly { pageX: number; pageY: number }[]): number {
+  const [first, second] = touches;
+  return first && second ? Math.hypot(first.pageX - second.pageX, first.pageY - second.pageY) : 0;
 }
 
 function ignoreDroppedFrame() { /* 분석하는 동안 들어온 장면은 건너뛰는 게 정상이다. */ }

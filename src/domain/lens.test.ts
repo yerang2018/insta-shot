@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { lensPresets } from './lens.ts';
+import { activeLensIndex, lensPresets, nextPinchZoom, shownZoomLabel } from './lens.ts';
 
 test('아이폰 13처럼 초광각과 광각이 있으면 .5와 1만 나온다', () => {
   assert.deepEqual(lensPresets(true, 1, [2]), [{ label: '.5', zoom: 1 }, { label: '1', zoom: 2 }]);
@@ -13,4 +13,24 @@ test('망원까지 있으면 망원 배율이 더해진다', () => {
 
 test('렌즈가 하나면 배율 버튼이 없다', () => {
   assert.deepEqual(lensPresets(false, 1, []), []);
+});
+
+test('두 손가락 확대는 폰이 되는 범위 안에서만 움직인다', () => {
+  assert.equal(nextPinchZoom(2, 1.5, 1, 10), 3);
+  assert.equal(nextPinchZoom(2, 0.1, 1, 10), 1);
+  assert.equal(nextPinchZoom(2, 100, 1, 10), 10);
+  assert.equal(nextPinchZoom(2, Number.NaN, 1, 10), 2);
+  assert.equal(nextPinchZoom(2, 0, 1, 10), 2);
+});
+
+test('확대 중에는 아래쪽 렌즈 버튼이 켜지고 지금 배율을 보여 준다', () => {
+  const lenses = lensPresets(true, 1, [2]);   // 아이폰 13: 카메라 값 1 = 화면 .5, 2 = 화면 1
+  assert.deepEqual(lenses.map((lens) => lens.label), ['.5', '1']);
+  assert.equal(activeLensIndex(lenses, 1), 0);
+  assert.equal(activeLensIndex(lenses, 1.6), 0);
+  assert.equal(activeLensIndex(lenses, 2), 1);
+  assert.equal(activeLensIndex(lenses, 2.8), 1);
+  assert.equal(shownZoomLabel(lenses[1]!, 2, 2), '1');
+  assert.equal(shownZoomLabel(lenses[1]!, 2.8, 2), '1.4');
+  assert.equal(shownZoomLabel(lenses[0]!, 1.6, 2), '.8');
 });
