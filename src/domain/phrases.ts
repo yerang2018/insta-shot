@@ -1,4 +1,4 @@
-import type { InstructionId, Strength } from './guidance.ts';
+import { poseStrength, type InstructionId, type Strength } from './guidance.ts';
 import type { LimbFocus, LimbName, ScreenSide } from './pose-limbs.ts';
 import type { ReviewLevel, ReviewPoint, ShotReview } from './shot-review.ts';
 
@@ -20,7 +20,7 @@ export const PHRASES: Record<InstructionId, string> = {
   'tilt-camera-down': '카메라를 아래로 살짝',
   'level-tilted-left': '폰이 왼쪽으로 기울었어요',
   'level-tilted-right': '폰이 오른쪽으로 기울었어요',
-  'adjust-pose': '포즈를 레퍼런스처럼 맞춰 달라고 해요',
+  'adjust-pose': '포즈를 사진처럼 해 주세요',
   refocus: '초점이 흐려요, 사람을 톡 눌러요',
   hold: '좋아요, 지금 찍어요',
 };
@@ -68,37 +68,46 @@ export const CROP_PHRASES = {
 } as const;
 
 /**
- * 포즈 안내 문장. 어느 부위를 어떻게 해야 하는지까지 알려 준다.
- * {쪽} 자리에는 아래 SIDE_WORDS의 "화면 왼쪽"이나 "화면 오른쪽"이 들어간다.
- * 찍는 사람이 화면을 보고 읽으므로, 찍히는 사람 기준(왼팔, 오른팔)이 아니라 화면 기준으로 말한다.
+ * 포즈 안내 문장. 찍는 사람이 찍히는 사람에게 그대로 소리 내어 읽어 주는 말이다(예랑님이 고름, 2026-12-20).
+ * 그래서 왼쪽과 오른쪽은 찍히는 사람 기준이다. {쪽}에는 "왼"이나 "오른", {쪽으로}에는 "왼쪽으로"나 "오른쪽으로"가 들어간다.
+ * {조금}에는 차이가 작을 때만 "조금"이 들어간다.
  * 카메라 화면에 큰 글씨 한 줄로 들어가야 해서, 띄어쓰기를 뺀 글자 수를 16자 이하로 맞춘다.
  */
+type LimbPart = 'arm' | 'hand' | 'leg' | 'foot';
 export type PosePhraseKey =
-  | 'arm-raise' | 'arm-lower' | 'arm-match'
-  | 'hand-raise' | 'hand-lower' | 'hand-match'
-  | 'leg-match' | 'foot-match'
-  | 'body-lean-left' | 'body-lean-right'
-  | 'head-lean-left' | 'head-lean-right';
+  | `${LimbPart}-${'raise' | 'lower' | 'out' | 'in' | 'match'}`
+  | 'body-lean' | 'head-lean' | 'body-match' | 'head-match' | 'body-turn-front' | 'body-turn-back';
 
 export const POSE_PHRASES: Record<PosePhraseKey, string> = {
-  'arm-raise': '{쪽} 팔을 더 올려 달라고 해요',
-  'arm-lower': '{쪽} 팔을 더 내려 달라고 해요',
-  'arm-match': '{쪽} 팔 모양을 레퍼런스처럼',
-  'hand-raise': '{쪽} 손을 더 올려 달라고 해요',
-  'hand-lower': '{쪽} 손을 더 내려 달라고 해요',
-  'hand-match': '{쪽} 손 위치를 레퍼런스처럼',
-  'leg-match': '{쪽} 다리 모양을 레퍼런스처럼',
-  'foot-match': '{쪽} 발 위치를 레퍼런스처럼',
-  'body-lean-left': '몸을 화면 왼쪽으로 기울여요',
-  'body-lean-right': '몸을 화면 오른쪽으로 기울여요',
-  'head-lean-left': '고개를 화면 왼쪽으로 기울여요',
-  'head-lean-right': '고개를 화면 오른쪽으로 기울여요',
+  'arm-raise': '{쪽}팔을 {조금} 더 올려 주세요',
+  'arm-lower': '{쪽}팔을 {조금} 더 내려 주세요',
+  'arm-out': '{쪽}팔을 {조금} 더 벌려 주세요',
+  'arm-in': '{쪽}팔을 {조금} 더 몸에 붙여 주세요',
+  'arm-match': '{쪽}팔을 사진처럼 해 주세요',
+  'hand-raise': '{쪽}손을 {조금} 더 올려 주세요',
+  'hand-lower': '{쪽}손을 {조금} 더 내려 주세요',
+  'hand-out': '{쪽}손을 {조금} 더 바깥으로 빼 주세요',
+  'hand-in': '{쪽}손을 {조금} 더 몸 쪽으로 해 주세요',
+  'hand-match': '{쪽}손을 사진처럼 해 주세요',
+  'leg-raise': '{쪽}다리를 {조금} 더 들어 주세요',
+  'leg-lower': '{쪽}다리를 {조금} 더 내려 주세요',
+  'leg-out': '{쪽}다리를 {조금} 더 벌려 주세요',
+  'leg-in': '{쪽}다리를 {조금} 더 모아 주세요',
+  'leg-match': '{쪽}다리를 사진처럼 해 주세요',
+  'foot-raise': '{쪽}발을 {조금} 더 들어 주세요',
+  'foot-lower': '{쪽}발을 {조금} 더 내려 주세요',
+  'foot-out': '{쪽}발을 {조금} 더 벌려 주세요',
+  'foot-in': '{쪽}발을 {조금} 더 모아 주세요',
+  'foot-match': '{쪽}발을 사진처럼 해 주세요',
+  'body-lean': '몸을 {쪽으로} {조금} 기울여 주세요',
+  'head-lean': '고개를 {쪽으로} {조금} 기울여 주세요',
+  'body-match': '몸 기울기를 사진처럼 해 주세요',
+  'head-match': '고개를 사진처럼 해 주세요',
+  'body-turn-front': '카메라 쪽으로 돌아서 주세요',
+  'body-turn-back': '뒤로 돌아서 주세요',
 };
 
-export const SIDE_WORDS: Record<ScreenSide, string> = {
-  left: '화면 왼쪽',
-  right: '화면 오른쪽',
-};
+const SIDE_WORDS: Record<ScreenSide, string> = { left: '왼', right: '오른' };
 
 /** 부위 이름을 문장 이름표의 앞부분으로 바꾼다. 위팔은 "팔", 아래팔은 "손", 허벅지는 "다리", 정강이는 "발". */
 function partOf(limb: LimbName): 'arm' | 'hand' | 'leg' | 'foot' | 'body' | 'head' {
@@ -112,16 +121,22 @@ function partOf(limb: LimbName): 'arm' | 'hand' | 'leg' | 'foot' | 'body' | 'hea
 
 /** 그 부위에 맞는 문장 이름표. 맞는 문장이 없는 조합이면 null. */
 export function posePhraseKey(focus: LimbFocus): PosePhraseKey | null {
-  const key = `${partOf(focus.limb)}-${focus.adjustment}`;
-  return key in POSE_PHRASES ? (key as PosePhraseKey) : null;
+  const part = partOf(focus.limb);
+  const leaning = focus.adjustment === 'lean-left' || focus.adjustment === 'lean-right';
+  const key = leaning ? `${part}-${focus.side == null ? 'match' : 'lean'}` : `${part}-${focus.adjustment}`;
+  return key in POSE_PHRASES && !(leaning && part !== 'body' && part !== 'head') ? (key as PosePhraseKey) : null;
 }
 
-/** 포즈 안내 한 줄. 어느 부위인지 모르면 "포즈를 레퍼런스처럼"이라는 기본 문장을 쓴다. */
-export function posePhraseFor(focus: LimbFocus | null): string {
+/** 포즈 안내 한 줄. 어느 부위인지 모르면 기본 문장을 쓴다. */
+export function posePhraseFor(focus: LimbFocus | null, strength: Strength = poseStrength(focus)): string {
   const key = focus == null ? null : posePhraseKey(focus);
   if (focus == null || key == null) return PHRASES['adjust-pose'];
-  const side = focus.screenSide == null ? '' : SIDE_WORDS[focus.screenSide];
-  return POSE_PHRASES[key].replace('{쪽}', side).replace(/\s+/g, ' ').trim();
+  const side = focus.side == null ? '' : SIDE_WORDS[focus.side];
+  return POSE_PHRASES[key]
+    .replace('{쪽으로}', `${side}쪽으로`)
+    .replace('{쪽}', side)
+    .replace('{조금}', strength === 'small' ? '조금' : '')
+    .replace(/\s+/g, ' ').trim();
 }
 
 /** 화면에 띄울 한 줄. 포즈 안내일 때만 부위까지 넣어서 말한다. */
@@ -130,7 +145,7 @@ export function phraseForGuidance(
   strength: Strength = 'small',
   poseFocus: LimbFocus | null = null,
 ): string {
-  return instruction === 'adjust-pose' ? posePhraseFor(poseFocus) : phraseFor(instruction, strength);
+  return instruction === 'adjust-pose' ? posePhraseFor(poseFocus, strength) : phraseFor(instruction, strength);
 }
 
 /** 찍은 사진을 레퍼런스와 비교한 뒤 결과 화면에 띄우는 한 줄 평가. */

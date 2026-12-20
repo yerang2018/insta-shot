@@ -2,6 +2,14 @@
 
 Read DESIGN.md (Korean blueprint, source of truth), then AGENTS.md, before changes. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-20 late: standing-pose guidance rewritten (Claude, on the Mac)
+
+- 예랑님 decided: standing poses first (sitting later), no green light when a limb is off by more than about 25 degrees, and sentences the photographer reads aloud to the subject.
+- `pose-limbs.ts`: adjustments now include out/in and turn-front/turn-back; `LimbFocus.side` is the subject's own left or right. Checked on Apple Vision readings: labels are the subject's own side in 13 front views and in the readable single-person back views from Wikimedia.
+- `guidance.ts`: `maxLimbDegrees` 25, release 20 (`poseIsOff`). `guidance-session.ts` smooths each limb angle. `phrases.ts`: new wording.
+- Evidence on the Mac: same photo re-framed 120 times, worst wobble 11 degrees; 42 pairs of different poses, no vague sentence left. The stand-in eye (MediaPipe) was shakier on one side view, hence the 0.7 weight for side views.
+- Known gaps: a sitting reference still passes while standing; turning only the face reads as tilting the head. Not yet seen on the phone.
+
 ## 2026-12-20 21:30: first full test set on the iPhone 13, 9 of 9
 
 - 예랑님 ran the "걷는 전신" set (photos on the MacBook screen, phone pointed at them) and reported every step right: match, far, near, left, right, up, down, pose, nobody. Reported by 예랑님; not measured by us. Which build was used was not recorded (the focus-check build was installed about 21:26).

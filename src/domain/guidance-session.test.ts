@@ -166,7 +166,7 @@ test('포즈 안내는 어느 쪽 어느 부위인지까지 말하고, 그 부�
   const session = createGuidanceSession(recipe);
   const output = feed(session, fakeObservation({ box: REF_BOX, pose: LEFT_ARM_UP }), 0, 1000).at(-1)!;
   assert.equal(output.instruction, 'adjust-pose');
-  assert.match(output.phrase, /^화면 왼쪽 (팔|손)을 더 내려 달라고 해요$/);
+  assert.match(output.phrase, /^왼(팔|손)을 더 내려 주세요$/);
   assert.match(output.poseFocus!.limb, /^left(UpperArm|Forearm)$/);
   assert.equal(output.ready, false);
 });
@@ -207,7 +207,7 @@ test('말하던 부위를 고치면 아직 다른 부위로 넘어간다', () =>
   const last = outputs.at(-1)!;
   assert.equal(last.instruction, 'adjust-pose');
   assert.notEqual(last.poseFocus!.screenSide, firstSide);
-  assert.match(last.phrase, firstSide === 'left' ? /^화면 오른쪽/ : /^화면 왼쪽/);
+  assert.match(last.phrase, firstSide === 'left' ? /^오른/ : /^왼/);
 });
 
 test('포즈를 다 맞추면 포즈 안내가 꺼지고 초록불이 켜진다', () => {
@@ -261,4 +261,36 @@ test('흐려도 구도가 틀렸으면 구도 안내를 먼저 한다', () => {
 test('흐림을 못 재면 예전처럼 초록불이 켜진다', () => {
   const session = createGuidanceSession(recipe);
   assert.equal(feed(session, MATCHING, 0, 1500).at(-1)!.ready, true);
+});
+
+/** 왼팔만 몸에서 degrees만큼 벌린 자세. 사람 틀이 정사각형이 아니라서 가로를 비율로 나눈다. */
+function leftArmOut(degrees: number): typeof STANDING {
+  const turn = (degrees * Math.PI) / 180;
+  const perX = REF_BOX.width * 0.8;
+  const perY = REF_BOX.height;
+  const from = STANDING.leftShoulder;
+  const rotate = (point: { x: number; y: number }) => {
+    const dx = (point.x - from.x) * perX;
+    const dy = (point.y - from.y) * perY;
+    return { x: from.x + (dx * Math.cos(turn) - dy * Math.sin(turn)) / perX, y: from.y + (dx * Math.sin(turn) + dy * Math.cos(turn)) / perY };
+  };
+  return { ...STANDING, leftElbow: rotate(STANDING.leftElbow), leftWrist: rotate(STANDING.leftWrist) };
+}
+
+test('팔 하나가 25도 넘게 다르면 초록불이 켜지지 않고, 15도쯤이면 켜진다', () => {
+  const far = feed(createGuidanceSession(recipe), fakeObservation({ box: REF_BOX, pose: leftArmOut(32) }), 0, 2000).at(-1)!;
+  assert.equal(far.instruction, 'adjust-pose');
+  assert.equal(far.ready, false);
+  assert.equal(far.phrase, '왼팔을 조금 더 몸에 붙여 주세요');
+  const near = feed(createGuidanceSession(recipe), fakeObservation({ box: REF_BOX, pose: leftArmOut(15) }), 0, 2000).at(-1)!;
+  assert.equal(near.ready, true);
+});
+
+test('"조금 더"라고 말하기 시작하면 경계에서 떨려도 "더"로 돌아가지 않는다', () => {
+  const session = createGuidanceSession(recipe);
+  const phrases = new Set<string>();
+  for (let now = 0; now <= 4000; now += 100) {
+    phrases.add(session.update(fakeObservation({ box: REF_BOX, pose: leftArmOut(now % 400 < 200 ? 41 : 49) }), now).phrase);
+  }
+  assert.ok(phrases.size <= 2, [...phrases].join(' / '));
 });

@@ -148,7 +148,7 @@ test('옆모습이라 왼쪽 오른쪽을 가릴 수 없으면 쪽을 말하지 
   assert.equal(result.worst.screenSide, null);
 });
 
-test('위아래는 비슷하고 옆으로만 다른 팔에는 올리라거나 내리라고 하지 않는다', () => {
+test('위아래는 비슷하고 옆으로만 다른 팔에는 벌리라고 한다', () => {
   // 레퍼런스는 팔을 화면 왼쪽으로 쭉 뻗었고, 지금은 같은 높이에서 몸 안쪽(화면 오른쪽)으로 뻗었다.
   const armOut = { ...STANDING, leftElbow: { x: 0.12, y: 0.2 }, leftWrist: { x: -0.05, y: 0.2 } };
   const armAcross = { ...STANDING, leftElbow: { x: 0.45, y: 0.2 }, leftWrist: { x: 0.6, y: 0.2 } };
@@ -161,16 +161,17 @@ test('위아래는 비슷하고 옆으로만 다른 팔에는 올리라거나 �
   assert.equal(result.status, 'compared');
   if (result.status !== 'compared') return;
   assert.match(result.worst.limb, /^left(UpperArm|Forearm)$/);
-  assert.equal(result.worst.adjustment, 'match');
+  assert.equal(result.worst.adjustment, 'out');
 });
 
-test('다리는 올리라거나 내리라고 하지 않고 모양만 맞추라고 한다', () => {
+test('무릎을 바깥으로 벌린 다리는 모으라고 한다', () => {
   const kneeBent = { ...STANDING, leftKnee: { x: 0.25, y: 0.7 }, leftAnkle: { x: 0.36, y: 0.9 } };
   const result = compareLimbs(standing.landmarks, fakeObservation({ box: BOX, pose: kneeBent }).landmarks, 0.8);
   assert.equal(result.status, 'compared');
   if (result.status !== 'compared') return;
   assert.match(result.worst.limb, /^left(Thigh|Shin)$/);
-  assert.equal(result.worst.adjustment, 'match');
+  assert.equal(result.worst.adjustment, 'in');
+  assert.equal(result.worst.side, 'left');
   assert.equal(result.worst.screenSide, 'left');
 });
 
@@ -203,4 +204,29 @@ test('강조할 부위의 시작점과 끝점을 돌려주고, 안 보이면 그
   const line = limbLine(landmarks, 'leftUpperArm');
   assert.deepEqual(line?.map(({ x, y }) => [x, y]), [[0.4, 0.3], [0.35, 0.45]]);
   assert.equal(limbLine(landmarks, 'leftForearm'), null);
+});
+
+test('몸을 기울일 쪽은 찍히는 사람 기준으로 말한다', () => {
+  const lean = (pose: typeof STANDING, shift: number) => {
+    const moved = { ...pose };
+    for (const joint of ['nose', 'leftShoulder', 'rightShoulder', 'leftElbow', 'rightElbow', 'leftWrist', 'rightWrist'] as const) {
+      moved[joint] = { x: pose[joint].x + shift, y: pose[joint].y };
+    }
+    return fakeObservation({ box: BOX, pose: moved }).landmarks;
+  };
+  const torsoSide = (pose: typeof STANDING) => {
+    const result = compareLimbs(lean(pose, 0.25), lean(pose, 0), 0.8);
+    return result.status === 'compared' ? result.limbs.find((item) => item.limb === 'torso')?.side : undefined;
+  };
+  // 둘 다 화면 오른쪽으로 기울여야 한다. 마주 본 사람에게는 자기 왼쪽, 뒤돌아선 사람에게는 자기 오른쪽이다.
+  assert.equal(torsoSide(facingCamera(STANDING)), 'left');
+  assert.equal(torsoSide(STANDING), 'right');
+});
+
+test('앞뒤가 반대면 팔다리보다 먼저 돌아서라고 한다', () => {
+  const front = fakeObservation({ box: BOX, pose: facingCamera(STANDING) }).landmarks;
+  const toBack = compareLimbs(standing.landmarks, front, 0.8);
+  const toFront = compareLimbs(front, standing.landmarks, 0.8);
+  assert.equal(toBack.status === 'compared' && toBack.worst.adjustment, 'turn-back');
+  assert.equal(toFront.status === 'compared' && toFront.worst.adjustment, 'turn-front');
 });

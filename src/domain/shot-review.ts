@@ -1,4 +1,4 @@
-import { DEFAULT_GUIDANCE_CONFIG, evaluateOnce, type GuidanceConfig, type InstructionId, type Strength } from './guidance.ts';
+import { DEFAULT_GUIDANCE_CONFIG, evaluateOnce, poseIsOff, type GuidanceConfig, type InstructionId, type Strength } from './guidance.ts';
 import type { Observation } from './observation.ts';
 import type { LimbFocus } from './pose-limbs.ts';
 import type { Recipe } from './recipe.ts';
@@ -57,9 +57,10 @@ export function reviewShot(
   add(scale < 0 ? 'person-small' : 'person-large', scale, config.scaleTolerance);
   add(measurement.horizontalOffset < 0 ? 'person-left' : 'person-right', measurement.horizontalOffset, config.offsetToleranceX);
   add(measurement.verticalOffset < 0 ? 'person-high' : 'person-low', measurement.verticalOffset, config.offsetToleranceY);
-  if (measurement.poseScore != null && measurement.poseScore < config.minPoseScore) {
+  if (measurement.poseScore != null && poseIsOff(measurement, config)) {
     // 포즈 점수는 100점 만점이라 다른 항목과 단위가 다르다. 합격선에서 0점까지를 "합격선의 1배에서 largeFactor배"로 편다.
-    const shortfall = (config.minPoseScore - measurement.poseScore) / config.minPoseScore;
+    // 점수는 괜찮은데 팔다리 하나만 많이 다른 경우는 0으로 본다.
+    const shortfall = Math.max(0, config.minPoseScore - measurement.poseScore) / config.minPoseScore;
     findings.push({ point: 'pose-differs', severity: 1 + shortfall * (config.largeFactor - 1), amountPercent: Math.round(measurement.poseScore) });
   }
   findings.sort((a, b) => b.severity - a.severity);

@@ -32,6 +32,10 @@ export type GuidanceConfig = {
   minPoseScore: number;
   /** 포즈 안내를 끄려면 합격선보다 이만큼 더 높아야 한다. */
   poseReleaseMargin: number;
+  /** 팔다리 하나라도 이 각도보다 많이 다르면 포즈 안내를 한다(도). 예랑님이 고른 "눈에 띄게 다르면 안 됨"이다. */
+  maxLimbDegrees: number;
+  /** 포즈 안내를 끄려면 합격선보다 이만큼 더 가까워야 한다(도). */
+  limbReleaseMargin: number;
   /**
    * 완충: 이미 안내 중인 항목은 허용 오차의 이 비율 안으로 들어와야 꺼진다.
    * 폰을 든 손이 화면의 2%쯤 천천히 흔들려도 켜졌다 꺼졌다 하지 않으려면 0.5가 필요했다(떨림 시험으로 확인).
@@ -54,6 +58,8 @@ export const DEFAULT_GUIDANCE_CONFIG: GuidanceConfig = {
   rollToleranceDegrees: 3,
   minPoseScore: 75,
   poseReleaseMargin: 5,
+  maxLimbDegrees: 25,
+  limbReleaseMargin: 5,
   releaseFactor: 0.5,
   largeFactor: 2.5,
   minLandmarkConfidence: 0.4,
@@ -246,6 +252,24 @@ export function measure(
   };
 }
 
+/** 차이가 이보다 작으면(도) "조금 더"라고 말한다. */
+const GENTLE_DEGREES = 45;
+export function poseStrength(focus: LimbFocus | null): Strength {
+  return focus != null && focus.differenceDegrees < GENTLE_DEGREES ? 'small' : 'large';
+}
+
+/** 포즈를 고쳐야 하는지. 포즈를 못 쟀으면 틀린 말을 하는 대신 아니라고 본다. active는 이미 포즈 안내 중인지. */
+export function poseIsOff(
+  measurement: Extract<Measurement, { status: 'measured' }>,
+  config: GuidanceConfig = DEFAULT_GUIDANCE_CONFIG,
+  active = false,
+): boolean {
+  if (measurement.poseScore == null) return false;
+  const limit = config.maxLimbDegrees - (active ? config.limbReleaseMargin : 0);
+  return measurement.poseScore < config.minPoseScore + (active ? config.poseReleaseMargin : 0)
+    || measurement.poseLimbs.some((item) => item.differenceDegrees > limit);
+}
+
 /**
  * 차이 중에서 지금 말할 한 가지를 고른다.
  * 순서는 거리, 좌우, 위아래, 기울기, 포즈, 초점이다. 큰 것부터 맞춰야 뒤의 안내가 의미가 있다.
@@ -296,10 +320,8 @@ export function chooseInstruction(
     }
   }
 
-  // 포즈 점수를 못 쟀으면 틀린 말을 하는 대신 조용히 넘어간다.
-  if (measurement.poseScore != null) {
-    const passLine = config.minPoseScore + (active === 'adjust-pose' ? config.poseReleaseMargin : 0);
-    if (measurement.poseScore < passLine) return { instruction: 'adjust-pose', strength: 'small' };
+  if (poseIsOff(measurement, config, active === 'adjust-pose')) {
+    return { instruction: 'adjust-pose', strength: poseStrength(measurement.poseFocus) };
   }
 
   // 구도와 포즈가 다 맞아도 흐리면 "지금 찍어요"라고 하지 않는다. 못 쟀으면 조용히 넘어간다.
