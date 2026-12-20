@@ -2,6 +2,11 @@
 
 Read DESIGN.md (Korean blueprint, source of truth), then AGENTS.md, before changes. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-20 21:30: first full test set on the iPhone 13, 9 of 9
+
+- 예랑님 ran the "걷는 전신" set (photos on the MacBook screen, phone pointed at them) and reported every step right: match, far, near, left, right, up, down, pose, nobody. Reported by her; not measured by us. Which build she used was not recorded (the focus-check build was installed about 21:26).
+- Still open: the other sets, a real moving person, the blurred case, and zoom by hand.
+
 ## 2026-12-20 night: focus check before the green light (Claude, on the Mac)
 
 - 예랑님 found the app saying "지금 찍어요" on an out-of-focus picture. Nothing measured focus before. `PoseReader.swift` now returns a blur number for the person box (re-blur method, 0 sharp to 1 blurred, -1 when there is too little texture), so the value line is 46 numbers. `chooseInstruction` adds `refocus` as the last check; the shutter is never blocked.
