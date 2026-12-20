@@ -2,6 +2,15 @@
 
 Read DESIGN.md (Korean blueprint, source of truth), then AGENTS.md, before changes. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-20 night: can one photo tell the phone height? (experiment, nothing in the app)
+
+- Tool: Apple Vision `VNDetectHumanBodyPose3DRequest`, camera position and direction relative to the body. Run on the Mac only.
+- Its camera height value does not work: on a drawn body model with known camera heights (0.2 to 2.0 m) it stayed almost flat from the front.
+- Its camera direction angle does follow the height from the front and at 35 degrees (28 drawings, 4 series, all in the right order, about -15 to +15 for 19 to -31 real degrees). From behind it is wrong or missing.
+- Re-framing one real photo moves it 1 to 2.5 degrees for clear full-body shots (u10, u25, u31), but 12 to 24 for long coats (u16, u30). Moving the person up or down in the frame changes it a lot, so it can only be compared after size and position match.
+- Leg to torso ratio also falls with height, from behind too, but only about 6 percent between waist and eye height, which is within how much people differ.
+- Next: real photos of a person taken at known heights (knee, waist, eyes). Without them there is no proof it works on people. The live side can use the tilt sensor; only the reference needs guessing.
+
 ## 2026-12-20 night: framing guidance, part 1 (Claude, on the Mac)
 
 - Plan for framing, in order: cut-off and lens (this change), phone height and tilt (experiment first), background, then distance and position accuracy. Pose stays required for the green light.
