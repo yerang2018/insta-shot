@@ -227,19 +227,29 @@ function positionDifference(recipe: Recipe, live: Landmarks, person: NormalizedB
 /** 골반(가슴 위 사진은 어깨)에서 아랫변까지가 몸통(어깨너비)의 몇 배까지면 정말 거기서 잘린 것으로 보는지. 실제 사진에서 허리 위는 0.4 이하, 무릎 위는 0.7~0.9, 무릎이 코트에 가린 전신은 1.7이었다. */
 const CUT_REACH: Partial<Record<CropKind, number>> = { 'knee-up': 1.3, 'waist-up': 0.6, 'chest-up': 1.5 };
 
-function reallyCut(crop: CropKind, landmarks: Landmarks, person: NormalizedBox, aspect: number, confidence: number): boolean {
+/** 사람 틀의 아랫변이 이 아래에 있으면 화면 끝에서 잘린 것으로 본다. 사람 틀은 실제보다 조금 짧게 잡힐 때가 있어서 딱 1이 아니어도 된다. */
+const CUT_BOTTOM = 0.95;
+
+/** 잘렸는지 확인할 때만 쓰는 자신감 기준. 허리 근처에서 잘리면 골반 점의 자신감이 0.4 언저리를 오가서 조금 낮춘다. */
+const CUT_CONFIDENCE = 0.3;
+/** 골반이 아예 안 보일 때, 어깨에서 아랫변까지가 어깨너비의 몇 배까지면 잘린 것으로 보는지. 전신은 3배가 넘는다. */
+const SHOULDER_REACH = 2.2;
+
+function reallyCut(crop: CropKind, landmarks: Landmarks, person: NormalizedBox, aspect: number): boolean {
   const reach = CUT_REACH[crop];
-  if (reach == null || !cutSides(person).bottom) return false;
+  const bottom = person.y + person.height;
+  if (reach == null || bottom < CUT_BOTTOM) return false;
   const seen = (...names: PoseJoint[]) => names.flatMap((name) => {
     const point = landmarks[name];
-    return confidentPoint(point, confidence) ? [point] : [];
+    return confidentPoint(point, CUT_CONFIDENCE) ? [point] : [];
   });
+  const below = (points: { y: number }[]) => bottom - Math.max(...points.map((point) => point.y));
+  const hips = seen('leftHip', 'rightHip'), torso = torsoLength(landmarks, aspect, CUT_CONFIDENCE);
+  if (crop !== 'chest-up' && hips.length > 0 && torso != null) return below(hips) / torso < reach;
   const shoulders = seen('leftShoulder', 'rightShoulder');
-  const from = crop === 'chest-up' ? shoulders : seen('leftHip', 'rightHip');
-  const ruler = crop === 'chest-up'
-    ? (shoulders.length === 2 ? Math.hypot((shoulders[0].x - shoulders[1].x) * aspect, shoulders[0].y - shoulders[1].y) : 0)
-    : torsoLength(landmarks, aspect, confidence) ?? 0;
-  return from.length > 0 && ruler > 0 && (person.y + person.height - Math.max(...from.map((point) => point.y))) / ruler < reach;
+  if (shoulders.length < 2) return false;
+  const width = Math.hypot((shoulders[0].x - shoulders[1].x) * aspect, shoulders[0].y - shoulders[1].y);
+  return width > 0 && below(shoulders) / width < (crop === 'chest-up' ? reach : SHOULDER_REACH);
 }
 
 const CROP_ORDER: CropKind[] = ['chest-up', 'waist-up', 'knee-up', 'full-body'];
@@ -248,13 +258,14 @@ const CROP_ORDER: CropKind[] = ['chest-up', 'waist-up', 'knee-up', 'full-body'];
  * 잘린 곳이 다르면 레퍼런스에서는 어디까지 나왔는지 돌려준다.
  * 관절을 못 찾은 것과 정말로 잘린 것을 가리려고, 덜 보이는 쪽이 실제로 그만큼 잘렸는지도 본다.
  */
-function cropDifference(recipe: Recipe, crop: CropKind, live: Landmarks, person: NormalizedBox, confidence: number): { wider: boolean; crop: CropKind } | null {
+function cropDifference(recipe: Recipe, crop: CropKind, live: Landmarks, person: NormalizedBox): { wider: boolean; crop: CropKind } | null {
   const wanted = CROP_ORDER.indexOf(recipe.crop), now = CROP_ORDER.indexOf(crop);
   if (wanted < 0 || now < 0 || wanted === now) return null;
   const wider = wanted > now;
   const really = wider
-    ? reallyCut(crop, live, person, recipe.aspect, confidence)
-    : reallyCut(recipe.crop, recipe.landmarks, recipe.subject, recipe.aspect, confidence);
+    // 무릎을 순간 못 찾아도 말이 바뀌지 않게, 레퍼런스보다 한 단계 짧은 곳까지만 나왔는지를 본다.
+    ? reallyCut(CROP_ORDER[wanted - 1], live, person, recipe.aspect)
+    : reallyCut(recipe.crop, recipe.landmarks, recipe.subject, recipe.aspect);
   return really ? { wider, crop: recipe.crop } : null;
 }
 
@@ -314,7 +325,7 @@ export function measure(
     poseFocus,
     poseLimbs,
     crop: liveCrop,
-    cropGoal: cropDifference(recipe, liveCrop, live.landmarks, live.person, confidence),
+    cropGoal: cropDifference(recipe, liveCrop, live.landmarks, live.person),
     ...rooms(recipe, live.allLandmarks, live.fullPerson ?? live.person, confidence),
     lens: recipe.lens != null && live.shownZoom != null && !lensMatches(recipe.lens, live.shownZoom)
       && (recipe.lens !== 0.5 || (live.minShownZoom ?? 1) < 0.75) ? recipe.lens : null,

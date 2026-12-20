@@ -27,6 +27,15 @@ test('잘린 곳이 다르면 어디까지 나와야 하는지 말한다', () =>
   assert.equal(phraseOf(recipeOf(WAIST), FULL), '허리 위만 나오게 앞으로 가요');
 });
 
+test('사람 틀이 화면 끝보다 조금 짧게 잡혀도 잘린 것을 알아본다', () => {
+  const live = fakeObservation({ box: KNEE });
+  live.person = { ...live.person!, height: 0.97 - KNEE.y };
+  assert.equal(createGuidanceSession(recipeOf(FULL)).update(live, 0).phrase, '발끝까지 나오게 뒤로 가요');
+  // 무릎을 순간 못 찾아도 같은 말을 한다.
+  delete live.landmarks.leftKnee; delete live.landmarks.rightKnee;
+  assert.equal(createGuidanceSession(recipeOf(FULL)).update(live, 0).phrase, '발끝까지 나오게 뒤로 가요');
+});
+
 test('잘린 곳이 같으면 거리만 말한다', () => {
   assert.equal(phraseOf(recipeOf(FULL), { x: 0.35, y: 0.2, width: 0.3, height: 0.62 }), '한 걸음 앞으로');
 });
