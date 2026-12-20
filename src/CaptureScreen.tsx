@@ -15,7 +15,7 @@ import type { Photo } from './domain/session';
 import { readTilt, type ScreenRotation } from './domain/tilt';
 import { limbLine } from './domain/pose-limbs';
 import GuideLayer, { type LimbLine } from './GuideLayer';
-import { readingPhrase } from './ReferenceCheck';
+import { cautionPhrase, readingPhrase } from './ReferenceCheck';
 import ReferenceOverlay from './ReferenceOverlay';
 import { getPoseDetector } from './services/pose';
 import type { ReferenceReading } from './useReferenceReadings';
@@ -328,7 +328,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
 
     <Sheet visible={picker} onClose={() => setPicker(false)}>
       <Image source={{ uri: active.uri }} style={{ width: '100%', height: height * 0.4 }} resizeMode="contain" accessibilityLabel="지금 따라 찍는 레퍼런스" />
-      <Text style={s.pickerStatus}>{reading?.status === 'ready' ? FOLLOWING_PHRASE : readingPhrase(reading)}</Text>
+      <Text style={s.pickerStatus}>{cautionPhrase(reading) ?? (reading?.status === 'ready' ? FOLLOWING_PHRASE : readingPhrase(reading))}</Text>
       {references.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.pickerStrip}>
         {references.map((photo, index) => <Pressable key={photo.id} accessibilityRole="button" accessibilityLabel={`레퍼런스 ${index + 1} 고르기`} accessibilityState={{ selected: photo.id === active.id }}
           onPress={() => onSelect(photo.id)} style={[s.pickerThumb, photo.id === active.id && { borderColor: YELLOW }]}><Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /></Pressable>)}
