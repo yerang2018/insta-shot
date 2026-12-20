@@ -32,8 +32,10 @@ for image in images {
     let person: Any = reading.person.map {
       ["x": Double($0.minX), "y": Double($0.minY), "width": Double($0.width), "height": Double($0.height)]
     } ?? NSNull()
+    var object: [String: Any] = ["frameAspect": reading.frameAspect, "person": person, "landmarks": landmarks]
+    if let blur = reading.blur { object["blur"] = blur }
     let data = try JSONSerialization.data(
-      withJSONObject: ["frameAspect": reading.frameAspect, "person": person, "landmarks": landmarks],
+      withJSONObject: object,
       options: [.prettyPrinted, .sortedKeys]
     )
     try data.write(to: image.deletingPathExtension().appendingPathExtension("json"), options: .atomic)

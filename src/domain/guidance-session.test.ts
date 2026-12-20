@@ -239,3 +239,26 @@ test('관절이 잠깐 흐려져도 사람 틀로 갈아타서 초록불을 켜�
     assert.equal(output.instruction, 'move-closer', `${now}ms`);
   }
 });
+
+test('구도가 맞아도 흐리면 초점 안내가 뜨고 초록불이 켜지지 않는다', () => {
+  const session = createGuidanceSession(recipe);
+  const outputs = feed(session, { ...MATCHING, blur: 0.77 }, 0, 3000);
+  assert.ok(outputs.every((output) => output.instruction === 'refocus' && !output.ready));
+});
+
+test('초록불이 켜진 뒤 초점이 나가면 꺼지고, 초점이 돌아오면 다시 켜진다', () => {
+  const session = createGuidanceSession(recipe);
+  assert.equal(feed(session, { ...MATCHING, blur: 0.35 }, 0, 1500).at(-1)!.ready, true);
+  assert.equal(feed(session, { ...MATCHING, blur: 0.77 }, 1600, 3000).at(-1)!.instruction, 'refocus');
+  assert.equal(feed(session, { ...MATCHING, blur: 0.35 }, 3100, 5500).at(-1)!.ready, true);
+});
+
+test('흐려도 구도가 틀렸으면 구도 안내를 먼저 한다', () => {
+  const session = createGuidanceSession(recipe);
+  assert.equal(session.update({ ...SHIFTED_RIGHT, blur: 0.77 }, 0).instruction, 'pan-camera-right');
+});
+
+test('흐림을 못 재면 예전처럼 초록불이 켜진다', () => {
+  const session = createGuidanceSession(recipe);
+  assert.equal(feed(session, MATCHING, 0, 1500).at(-1)!.ready, true);
+});

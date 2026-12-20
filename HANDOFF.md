@@ -2,6 +2,14 @@
 
 Read DESIGN.md (Korean blueprint, source of truth), then AGENTS.md, before changes. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-20 night: focus check before the green light (Claude, on the Mac)
+
+- 예랑님 found the app saying "지금 찍어요" on an out-of-focus picture. Nothing measured focus before. `PoseReader.swift` now returns a blur number for the person box (re-blur method, 0 sharp to 1 blurred, -1 when there is too little texture), so the value line is 46 numbers. `chooseInstruction` adds `refocus` as the last check; the shutter is never blocked.
+- Line: `maxBlur` 0.52, release 0.48. Evidence on the Mac with photos shrunk to about live size: 61 sharp pictures all at or below 0.413; the same with Gaussian blur radius 3 and 5: 119 of 120 above 0.52. Three real phone shots: sharp 0.40, slightly soft 0.48 (passes), clearly blurred 0.72 (caught).
+- **Not verified: blur values from live video frames.** If green never lights on a sharp scene, live frames are softer than stills and the line must go up; if it lights on soft scenes, lower it.
+- Likely cause of the blur itself: the phone was too close to the MacBook screen. Not proven.
+- Known weak spot found with an upper-body stock photo (one photo only, graded on the Mac): moved closer gives "no person", shifted down gives "much closer". Not fixed.
+
 ## 2026-12-20 evening: first live green light, reference cautions (Claude, cloud session)
 
 - **First confirmation on the iPhone 13**: with a clean one-person reference, 예랑님 saw the guidance sentence and the green light. The shot pulled from the phone graded size 3%, position 3-4%, pose 97 with the same rules. It was a photo on a monitor, not a live person; a moving person is still unverified.

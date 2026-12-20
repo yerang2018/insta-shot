@@ -45,6 +45,7 @@ export const FAIL_REASONS: Record<string, InstructionId[]> = {
   잘림: COMPOSITION_FIXES,
   잘렸다: COMPOSITION_FIXES,
   포즈: ['adjust-pose'],
+  흐림: ['refocus'],
 };
 
 const PASS_WORDS = ['비슷', '합격', 'pass'];

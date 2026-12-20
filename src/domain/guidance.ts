@@ -10,7 +10,7 @@ import {
 } from './recipe.ts';
 
 /** 화면에 띄울 수 있는 안내의 종류. 문장은 phrases.ts에 있다. */
-export type InstructionId = PoseAction | 'no-person' | 'level-tilted-left' | 'level-tilted-right';
+export type InstructionId = PoseAction | 'no-person' | 'level-tilted-left' | 'level-tilted-right' | 'refocus';
 
 /** 차이가 조금인지 많이인지. 문장을 "살짝"과 "많이"로 나눠 고를 때 쓴다. */
 export type Strength = 'small' | 'large';
@@ -41,6 +41,10 @@ export type GuidanceConfig = {
   largeFactor: number;
   /** 관절 점을 믿는 최소 자신감 점수. */
   minLandmarkConfidence: number;
+  /** 사람이 이보다 흐리면 초점 안내를 한다(0~1). 줄인 사진 시험에서 또렷한 61장은 모두 0.42 아래, 많이 흐린 폰 사진은 0.72였다. 살짝 흐린 폰 사진(0.48)은 통과한다. */
+  maxBlur: number;
+  /** 초점 안내를 끄려면 합격선보다 이만큼 더 또렷해야 한다. */
+  blurReleaseMargin: number;
 };
 
 export const DEFAULT_GUIDANCE_CONFIG: GuidanceConfig = {
@@ -53,6 +57,8 @@ export const DEFAULT_GUIDANCE_CONFIG: GuidanceConfig = {
   releaseFactor: 0.5,
   largeFactor: 2.5,
   minLandmarkConfidence: 0.4,
+  maxBlur: 0.52,
+  blurReleaseMargin: 0.04,
 };
 
 /** segments 몸의 여러 부위 길이, few 어깨너비처럼 덜 정확한 부위 몇 개, torso 몸통 길이, box 사람 틀 높이, box-width 사람 틀 너비, box-cut 위아래가 다 잘릴 만큼 가까움. */
@@ -79,6 +85,8 @@ export type Measurement =
     verticalBasis: 'torso' | 'shoulders' | 'nose' | 'box';
     /** 양수면 폰이 오른쪽으로 기울었다. 센서 값이 없으면 null. */
     rollOffset: number | null;
+    /** 사람이 흐린 정도(0~1). 못 쟀으면 null. */
+    blur: number | null;
     /** 포즈가 닮은 정도(0~100). 믿을 만큼 잴 수 없으면 null. */
     poseScore: number | null;
     /** 포즈에서 가장 많이 다른 부위. 포즈 안내 문장을 고를 때 쓴다. */
@@ -230,6 +238,7 @@ export function measure(
     verticalOffset: position.y,
     verticalBasis: position.verticalBasis,
     rollOffset,
+    blur: live.blur ?? null,
     poseScore,
     poseFocus,
     poseLimbs,
@@ -239,7 +248,7 @@ export function measure(
 
 /**
  * 차이 중에서 지금 말할 한 가지를 고른다.
- * 순서는 거리, 좌우, 위아래, 기울기, 포즈다. 큰 것부터 맞춰야 뒤의 안내가 의미가 있다.
+ * 순서는 거리, 좌우, 위아래, 기울기, 포즈, 초점이다. 큰 것부터 맞춰야 뒤의 안내가 의미가 있다.
  * active는 지금 화면에 떠 있는 안내다. 떠 있는 안내는 조금 더 깐깐한 선을 넘어야 꺼진다(완충).
  */
 export function chooseInstruction(
@@ -291,6 +300,12 @@ export function chooseInstruction(
   if (measurement.poseScore != null) {
     const passLine = config.minPoseScore + (active === 'adjust-pose' ? config.poseReleaseMargin : 0);
     if (measurement.poseScore < passLine) return { instruction: 'adjust-pose', strength: 'small' };
+  }
+
+  // 구도와 포즈가 다 맞아도 흐리면 "지금 찍어요"라고 하지 않는다. 못 쟀으면 조용히 넘어간다.
+  if (measurement.blur != null) {
+    const blurLine = config.maxBlur - (active === 'refocus' ? config.blurReleaseMargin : 0);
+    if (measurement.blur > blurLine) return { instruction: 'refocus', strength: 'small' };
   }
 
   return { instruction: 'hold', strength: 'small' };

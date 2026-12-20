@@ -182,6 +182,7 @@ export function createGuidanceSession(
         : raw.verticalOffset,
       verticalBasis: raw.verticalBasis,
       rollOffset: blendOptional(previous.rollOffset, raw.rollOffset),
+      blur: blendOptional(previous.blur, raw.blur),
       poseScore: blendOptional(previous.poseScore, raw.poseScore),
       poseFocus: raw.poseFocus,
       poseLimbs: raw.poseLimbs,

@@ -36,12 +36,14 @@ enum PoseReader {
     let person: CGRect?
     /// `joints`와 같은 순서. 못 찾은 관절은 nil.
     let landmarks: [Joint?]
+    /// 사람 자리가 얼마나 흐린지(0 또렷함 ~ 1 아주 흐림). 잴 수 없으면 nil.
+    var blur: Double? = nil
 
-    /// 앱으로 넘기는 숫자 줄: [가로÷세로, 사람 있음(0/1), x, y, 너비, 높이, 관절 13개 x (x, y, 자신감)]
+    /// 앱으로 넘기는 숫자 줄: [가로÷세로, 사람 있음(0/1), x, y, 너비, 높이, 관절 13개 x (x, y, 자신감), 흐림(못 쟀으면 -1)]
     var values: [Double] {
       let box = person ?? .zero
       let head = [frameAspect, person == nil ? 0 : 1, box.minX, box.minY, box.width, box.height].map { Double($0) }
-      return head + landmarks.flatMap { [$0?.x ?? 0, $0?.y ?? 0, $0?.confidence ?? 0] }
+      return head + landmarks.flatMap { [$0?.x ?? 0, $0?.y ?? 0, $0?.confidence ?? 0] } + [blur ?? -1]
     }
   }
 
@@ -68,7 +70,97 @@ enum PoseReader {
     }
     let aspect = Double(image.width) / Double(image.height)
     let handler = VNImageRequestHandler(cgImage: image, orientation: .up, options: [:])
-    return try read(handler: handler, frameAspect: aspect, segmentation: .accurate)
+    var reading = try read(handler: handler, frameAspect: aspect, segmentation: .accurate)
+    if let person = reading.person { reading.blur = blur(of: image, person: person) }
+    return reading
+  }
+
+  // MARK: - 초점
+
+  /// 흐림을 재는 그림의 긴 변(칸 수). 사진이든 카메라 장면이든 비슷한 크기로 줄여서 재야 같은 합격선을 쓸 수 있다.
+  private static let blurLongSide = 640.0
+
+  /// 카메라 장면에서 사람 자리의 흐림. `person`은 회전을 적용한 뒤의 좌표다.
+  static func blur(of buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation, person: CGRect) -> Double? {
+    let format = CVPixelBufferGetPixelFormatType(buffer)
+    guard format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange else { return nil }
+    CVPixelBufferLockBaseAddress(buffer, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+    // 첫 번째 판이 밝기만 담은 그림이다.
+    guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else { return nil }
+    let box: CGRect
+    switch orientation {
+    case .up: box = person
+    case .down: box = CGRect(x: 1 - person.maxX, y: 1 - person.maxY, width: person.width, height: person.height)
+    case .right: box = CGRect(x: person.minY, y: 1 - person.maxX, width: person.height, height: person.width)
+    case .left: box = CGRect(x: 1 - person.maxY, y: person.minX, width: person.height, height: person.width)
+    default: return nil
+    }
+    return blur(
+      pixels: base.assumingMemoryBound(to: UInt8.self),
+      width: CVPixelBufferGetWidthOfPlane(buffer, 0), height: CVPixelBufferGetHeightOfPlane(buffer, 0),
+      stride: CVPixelBufferGetBytesPerRowOfPlane(buffer, 0), box: box
+    )
+  }
+
+  private static func blur(of image: CGImage, person: CGRect) -> Double? {
+    // 카메라 장면과 비슷한 크기로 먼저 줄인다.
+    let scale = min(1, blurLongSide * 2 / Double(max(image.width, image.height)))
+    let width = Int(Double(image.width) * scale), height = Int(Double(image.height) * scale)
+    guard width > 0, height > 0 else { return nil }
+    var pixels = [UInt8](repeating: 0, count: width * height)
+    return pixels.withUnsafeMutableBufferPointer { buffer -> Double? in
+      guard let base = buffer.baseAddress,
+            let context = CGContext(data: base, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+      context.interpolationQuality = .high
+      context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+      return blur(pixels: base, width: width, height: height, stride: width, box: person)
+    }
+  }
+
+  /// 그림을 일부러 한 번 더 흐리게 만들어 본다. 또렷한 그림은 이때 많이 바뀌고, 이미 흐린 그림은 거의 그대로다.
+  /// 가로와 세로 중 더 흐린 쪽을 쓴다(한쪽으로만 흔들린 사진도 잡으려고).
+  private static func blur(pixels: UnsafePointer<UInt8>, width: Int, height: Int, stride: Int, box: CGRect) -> Double? {
+    // 사진 잡음에 속지 않게 몇 칸씩 묶어 평균 낸다.
+    let step = max(1, Int((Double(max(width, height)) / blurLongSide).rounded()))
+    let x0 = max(0, Int(box.minX * Double(width))), x1 = min(width, Int(box.maxX * Double(width)))
+    let y0 = max(0, Int(box.minY * Double(height))), y1 = min(height, Int(box.maxY * Double(height)))
+    let columns = (x1 - x0) / step, rows = (y1 - y0) / step
+    guard columns >= 24, rows >= 24 else { return nil }
+
+    var cells = [Int32](repeating: 0, count: columns * rows)
+    for row in 0..<rows {
+      for column in 0..<columns {
+        var sum: Int32 = 0
+        for dy in 0..<step {
+          let line = (y0 + row * step + dy) * stride + x0 + column * step
+          for dx in 0..<step { sum += Int32(pixels[line + dx]) }
+        }
+        cells[row * columns + column] = sum
+      }
+    }
+
+    let span = 9
+    func measure(lines: Int, length: Int, lineStep: Int, cellStep: Int) -> Double? {
+      var total = 0, lost = 0
+      for line in 0..<lines {
+        let start = line * lineStep
+        for i in (span / 2)..<(length - span / 2 - 1) {
+          let sharp = abs(Int(cells[start + (i + 1) * cellStep]) - Int(cells[start + i * cellStep])) * span
+          // 9칸 평균끼리의 차이는 양 끝 칸의 차이와 같다.
+          let soft = abs(Int(cells[start + (i + 1 + span / 2) * cellStep]) - Int(cells[start + (i - span / 2) * cellStep]))
+          total += sharp
+          lost += max(0, sharp - soft)
+        }
+      }
+      // 무늬가 거의 없는 자리(민무늬 벽, 깜깜한 화면)는 흐린지 알 수 없다.
+      guard total > lines * length * span * step * step / 2 else { return nil }
+      return 1 - Double(lost) / Double(total)
+    }
+    guard let across = measure(lines: rows, length: columns, lineStep: columns, cellStep: 1),
+          let down = measure(lines: columns, length: rows, lineStep: 1, cellStep: columns) else { return nil }
+    return max(across, down)
   }
 
   /// `frameAspect`는 회전을 적용한 뒤의 가로 ÷ 세로.

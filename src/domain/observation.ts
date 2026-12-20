@@ -16,6 +16,8 @@ export type Observation = {
    * 양수는 폰 윗부분이 오른쪽으로(시계 방향) 기운 상태.
    */
   rollDegrees?: number;
+  /** 사람 자리가 얼마나 흐린지(0 또렷함 ~ 1 아주 흐림). 잴 수 없으면 없다. */
+  blur?: number;
 };
 
 /** 사람 틀이 비교 틀의 어느 가장자리에 닿았는지(= 그쪽으로 몸이 잘렸는지). */
@@ -137,5 +139,6 @@ export function projectIntoGuide(observation: Observation, targetAspect: number)
   if (typeof observation.rollDegrees === 'number' && Number.isFinite(observation.rollDegrees)) {
     projected.rollDegrees = observation.rollDegrees;
   }
+  if (typeof observation.blur === 'number' && Number.isFinite(observation.blur)) projected.blur = observation.blur;
   return projected;
 }

@@ -38,7 +38,11 @@ final class HybridPoseDetector: HybridPoseDetectorSpec {
     // 1초에 10번씩 도는 일이라, 임시로 쓴 메모리를 장면마다 바로 돌려준다.
     let reading = try autoreleasepool {
       let handler = VNImageRequestHandler(cmSampleBuffer: sampleBuffer, orientation: orientation, options: [:])
-      return try PoseReader.read(handler: handler, frameAspect: aspect, segmentation: .balanced, previous: previous)
+      var reading = try PoseReader.read(handler: handler, frameAspect: aspect, segmentation: .balanced, previous: previous)
+      if let person = reading.person, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
+        reading.blur = PoseReader.blur(of: buffer, orientation: orientation, person: person)
+      }
+      return reading
     }
     timestampLock.lock()
     // 한두 장면 놓친 정도로는 주인공을 잊지 않는다.

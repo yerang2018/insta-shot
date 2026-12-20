@@ -21,6 +21,7 @@ export const PHRASES: Record<InstructionId, string> = {
   'level-tilted-left': '폰이 왼쪽으로 기울었어요',
   'level-tilted-right': '폰이 오른쪽으로 기울었어요',
   'adjust-pose': '포즈를 레퍼런스처럼 맞춰 달라고 해요',
+  refocus: '초점이 흐려요, 사람을 톡 눌러요',
   hold: '좋아요, 지금 찍어요',
 };
 
