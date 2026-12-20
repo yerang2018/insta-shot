@@ -8,7 +8,8 @@ Read DESIGN.md (Korean blueprint, source of truth), then AGENTS.md, before chang
 - `pose-limbs.ts`: adjustments now include out/in and turn-front/turn-back; `LimbFocus.side` is the subject's own left or right. Checked on Apple Vision readings: labels are the subject's own side in 13 front views and in the readable single-person back views from Wikimedia.
 - `guidance.ts`: `maxLimbDegrees` 25, release 20 (`poseIsOff`). `guidance-session.ts` smooths each limb angle. `phrases.ts`: new wording.
 - Evidence on the Mac: same photo re-framed 120 times, worst wobble 11 degrees; 42 pairs of different poses, no vague sentence left. The stand-in eye (MediaPipe) was shakier on one side view, hence the 0.7 weight for side views.
-- Known gaps: a sitting reference still passes while standing; turning only the face reads as tilting the head. Not yet seen on the phone.
+- Known gaps: a sitting reference still passes while standing; turning only the face reads as tilting the head.
+- 2026-12-20 21:58, reported by 예랑님 on the iPhone 13 (photos on the MacBook screen): pose set "걷는 전신" 5 of 5 right, including turning around; match, far and near 3 of 3. The other two pose sets and a live person are still open.
 
 ## 2026-12-20 21:30: first full test set on the iPhone 13, 9 of 9
 
