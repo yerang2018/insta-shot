@@ -4,7 +4,7 @@ Read DESIGN.md (Korean blueprint, source of truth), then AGENTS.md, before chang
 
 ## 2026-12-20 21:30: first full test set on the iPhone 13, 9 of 9
 
-- 예랑님 ran the "걷는 전신" set (photos on the MacBook screen, phone pointed at them) and reported every step right: match, far, near, left, right, up, down, pose, nobody. Reported by her; not measured by us. Which build she used was not recorded (the focus-check build was installed about 21:26).
+- 예랑님 ran the "걷는 전신" set (photos on the MacBook screen, phone pointed at them) and reported every step right: match, far, near, left, right, up, down, pose, nobody. Reported by 예랑님; not measured by us. Which build was used was not recorded (the focus-check build was installed about 21:26).
 - Still open: the other sets, a real moving person, the blurred case, and zoom by hand.
 
 ## 2026-12-20 night: focus check before the green light (Claude, on the Mac)
