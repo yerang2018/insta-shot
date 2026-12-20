@@ -1,30 +1,45 @@
-# Native camera phase — planned, not implemented
+# On-device camera analysis — in progress
 
-## Accepted direction
+## Product direction
 
-Keep the existing Expo project. First measure Gemini Live feedback on the phone, then add local frame analysis for fast, observable adjustments. Do not present either a timer change or frame upload as on-device vision.
+- Target user: someone taking photos of his girlfriend who is not confident about framing or posing.
+- Value: make it easier to follow simple on-screen guidance and get a photo she likes, without needing photography skills.
+- Keep capture user-triggered. Automatic shutter is not part of the product.
+- Keep the existing Expo project; do not scaffold a replacement app.
 
-## Current prerequisite
+## Verified progress
 
-On 2026-11-04, `xcode-select -p` returned `/Library/Developer/CommandLineTools`. A full Xcode installation/build environment was not established. Expo Go cannot load a new VisionCamera/native frame-processing module. A development build of THIS app is required; do not scaffold a replacement app. Ask about the installation/build route after obtaining the phone Live result. Do not enable paid Apple/Expo/Google services without explicit authorization.
+- Added VisionCamera 5.2.4, its Worklets integration, and Nitro dependencies.
+- User confirmed VisionCamera frame delivery on a physical iPhone. The actual frame dimensions and pixel format were not recorded.
+- Added an iOS-only Nitro frame plugin that uses Apple's on-device Vision framework to find 13 body joints. It processes no more than 10 frames per second, returns confidence with each joint, and does not upload or save frames.
+- Added a development-only pose test screen with a yellow human rectangle and green joint dots. A second Vision request detects upper-body rectangles so the screen can distinguish “person seen, pose missing” from “no person”; the main capture flow still uses Expo Camera.
+- Added a standalone TypeScript pose comparator. It normalizes joints inside each detected body box, calculates a confidence-weighted similarity score, and selects one framing/pose action; low-confidence or missing inputs do not produce coaching. Synthetic-coordinate tests cover the comparator without requiring a person or camera.
+- When a pose is detected, the iOS plugin derives body bounds from visible joints for comparison; when pose detection fails, it still returns the upper-body detection box for diagnostics.
+- `npx expo prebuild --platform ios --no-install` succeeded.
+- `npx expo run:ios --device 'iPhone 13' --no-bundler` built and opened the app in the iPhone 13 simulator. This verifies native linking and compilation, not live pose inference.
+- The diagnostic build has been installed on the connected physical iPhone 13. An earlier upper-body-only check did not show pose landmarks; it did not distinguish person-box detection. The updated diagnostic has not yet been checked on a person.
+- Android pose detection is not implemented.
+- `npm run typecheck` passed; `npm test` passed (25 tests); `npx expo run:ios --device 'iPhone 13' --no-bundler` built and launched on the iPhone 13 simulator, with one Expo module visibility warning. No person was available for a live inference check.
 
 ## Implementation sequence
 
-1. Verify Live overlay timing, shutter, front/back camera lifecycle, stop, and foreground/background on physical iPhone. Current path still samples with expo-camera `takePictureAsync` and can introduce capture overhead/shutter effects.
-2. Establish Xcode and signing for a local development build or a user-authorized alternative. Preserve source and local-only config before generating native directories. Build the existing app before migrating the camera.
-3. Replace the camera surface with a native frame source (evaluate current compatible VisionCamera release; use current APIs, not older frame-processor snippets). Obtain frame data, rotation/crop coordinates, timestamps, camera capabilities, and exposure bias. Keep last-frame-only processing and bounded buffers.
-4. Add on-device measurements: person bounding box and pose landmarks (Vision/Core ML or a verified compatible detector), orientation/tilt, clipping/brightness histogram. Do not claim these measure physical camera height or absolute depth from one frame.
-5. Gemini extracts candidate target scenes from the 1–10 references. User chooses a target if needed. Local feedback compares observable features against that target with confidence thresholds, hysteresis and stable timing. Rule-generated feedback must be distinguished from a fresh AI scene interpretation. Avoid alternating contradictory instructions.
-6. Exposure guidance combines actual camera bias/capabilities and clipping measurements. Clamp manual controls to device ranges; recommendations are proposed adjustments, not a universal exposure target inferred from a reference JPEG.
-7. Measure device latency, heat, battery and false instructions; publish measured results separately from targets. Subsecond local feedback is a goal, not a current claim.
+1. When a person is available, open **포즈 감지 테스트** on the installed iPhone. Check whether the yellow person box appears for an upper-body view; then check green joint alignment and confidence. Record latency; this cannot be verified in the simulator.
+2. Check Android native compatibility and implement its pose backend. The current Apple Vision module intentionally supports iOS only; do not assume Android results will match.
+3. Analyze each selected reference locally once and store only required pose coordinates and confidence. Preserve selection of 1–10 references.
+4. Connect the tested pose comparator to locally analyzed references and live pose data, then draw a translucent silhouette plus a few stable movement hints. The comparator itself is implemented but not connected to references or the camera UI. Do not show directional advice when confidence is low.
+5. Add observable camera-level and brightness guidance. A phone's tilt sensors do not reveal its absolute height; a single image does not reliably reveal absolute subject distance.
+6. Keep manual capture, review, and album save. Test these alongside the new live preview to avoid regressions.
+7. Measure latency, heat, battery use, and incorrect guidance on real phones. Report measured results, not targets, as performance claims.
+8. Add reference-free style presets only as clearly labeled fixed guides. Any learned style model requires appropriately licensed training data; do not describe presets as AI.
 
 ## Sources consulted
 
-- https://visioncamera.margelo.com/docs/visioncamera-vs-expo-camera
-- https://visioncamera.margelo.com/docs/exposure-bias
-- https://developer.apple.com/documentation/createml/detecting-human-actions-in-a-live-video-feed
-- https://aistudio.google.com/docs/live-api/capabilities
+- https://visioncamera.margelo.com/docs/frame-output
+- https://visioncamera.margelo.com/docs/native-frame-processor-plugins
+- https://visioncamera.margelo.com/docs
+- https://docs.expo.dev/versions/latest/sdk/camera/
+- https://developer.apple.com/documentation/vision/vndetecthumanbodyposerequest
 
 ## Data boundary
 
-The user's current Gemini API is unpaid. Do not upload identifiable faces/personal information in phone tests. Local processing does not make an uploaded reference or Live frame local. Decide the provider data-handling route before testing the eventual portrait use case.
+Keep real-time frames and pose inference on device. Do not upload identifiable people in tests without explicit consent. Existing Gemini features remain separate and may send user-selected photos/frames only after the app's consent flow; uploading to a model is not on-device processing. Do not enable paid services without explicit authorization.
