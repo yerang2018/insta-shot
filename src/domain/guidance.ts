@@ -1,16 +1,19 @@
 import type { NormalizedBox, PoseAction, PoseJoint } from './pose-comparison.ts';
 import { projectIntoGuide, type Observation, type ProjectedObservation } from './observation.ts';
+import { lensMatches, type ReferenceLens } from './lens.ts';
 import { compareLimbs, type LimbFocus } from './pose-limbs.ts';
 import {
   classifyCrop,
   confidentPoint,
   noseY,
+  torsoLength,
   type CropKind,
   type Recipe,
 } from './recipe.ts';
 
 /** 화면에 띄울 수 있는 안내의 종류. 문장은 phrases.ts에 있다. */
-export type InstructionId = PoseAction | 'no-person' | 'level-tilted-left' | 'level-tilted-right' | 'refocus';
+export type InstructionId = PoseAction | 'no-person' | 'level-tilted-left' | 'level-tilted-right' | 'refocus'
+  | 'switch-lens' | 'feet-cut' | 'head-cut';
 
 /** 차이가 조금인지 많이인지. 문장을 "살짝"과 "많이"로 나눠 고를 때 쓴다. */
 export type Strength = 'small' | 'large';
@@ -101,6 +104,14 @@ export type Measurement =
     poseLimbs: LimbFocus[];
     /** 지금 화면에서 사람이 어디까지 나왔는지. */
     crop: CropKind;
+    /** 몸이 잘린 정도가 레퍼런스와 다를 때, 레퍼런스에서는 어디까지 나왔는지. 거리 안내 문장에 쓴다. 같거나 모르면 null. */
+    cropGoal: { wider: boolean; crop: CropKind } | null;
+    /** 발끝에서 비교 틀 아랫변까지 남은 여백. 레퍼런스에 발밑 여백이 없으면 비교하지 않으므로 null. */
+    footRoom: number | null;
+    /** 머리 끝에서 비교 틀 윗변까지 남은 여백. 비교하지 않으면 null. */
+    headRoom: number | null;
+    /** 바꿔야 할 렌즈 배율. 이미 맞거나 레퍼런스의 렌즈를 모르면 null. */
+    lens: ReferenceLens | null;
   };
 
 export type Choice = { instruction: InstructionId; strength: Strength };
@@ -213,6 +224,60 @@ function positionDifference(recipe: Recipe, live: Landmarks, person: NormalizedB
     : { x, y: person.y - recipe.subject.y, verticalBasis: 'box' as const };
 }
 
+/** 골반(가슴 위 사진은 어깨)에서 아랫변까지가 몸통(어깨너비)의 몇 배까지면 정말 거기서 잘린 것으로 보는지. 실제 사진에서 허리 위는 0.4 이하, 무릎 위는 0.7~0.9, 무릎이 코트에 가린 전신은 1.7이었다. */
+const CUT_REACH: Partial<Record<CropKind, number>> = { 'knee-up': 1.3, 'waist-up': 0.6, 'chest-up': 1.5 };
+
+function reallyCut(crop: CropKind, landmarks: Landmarks, person: NormalizedBox, aspect: number, confidence: number): boolean {
+  const reach = CUT_REACH[crop];
+  if (reach == null || !cutSides(person).bottom) return false;
+  const seen = (...names: PoseJoint[]) => names.flatMap((name) => {
+    const point = landmarks[name];
+    return confidentPoint(point, confidence) ? [point] : [];
+  });
+  const shoulders = seen('leftShoulder', 'rightShoulder');
+  const from = crop === 'chest-up' ? shoulders : seen('leftHip', 'rightHip');
+  const ruler = crop === 'chest-up'
+    ? (shoulders.length === 2 ? Math.hypot((shoulders[0].x - shoulders[1].x) * aspect, shoulders[0].y - shoulders[1].y) : 0)
+    : torsoLength(landmarks, aspect, confidence) ?? 0;
+  return from.length > 0 && ruler > 0 && (person.y + person.height - Math.max(...from.map((point) => point.y))) / ruler < reach;
+}
+
+const CROP_ORDER: CropKind[] = ['chest-up', 'waist-up', 'knee-up', 'full-body'];
+
+/**
+ * 잘린 곳이 다르면 레퍼런스에서는 어디까지 나왔는지 돌려준다.
+ * 관절을 못 찾은 것과 정말로 잘린 것을 가리려고, 덜 보이는 쪽이 실제로 그만큼 잘렸는지도 본다.
+ */
+function cropDifference(recipe: Recipe, crop: CropKind, live: Landmarks, person: NormalizedBox, confidence: number): { wider: boolean; crop: CropKind } | null {
+  const wanted = CROP_ORDER.indexOf(recipe.crop), now = CROP_ORDER.indexOf(crop);
+  if (wanted < 0 || now < 0 || wanted === now) return null;
+  const wider = wanted > now;
+  const really = wider
+    ? reallyCut(crop, live, person, recipe.aspect, confidence)
+    : reallyCut(recipe.crop, recipe.landmarks, recipe.subject, recipe.aspect, confidence);
+  return really ? { wider, crop: recipe.crop } : null;
+}
+
+/** 레퍼런스의 발밑이나 머리 위 여백이 이보다 좁으면, 잘렸는지를 따지지 않는다. */
+const MIN_REFERENCE_ROOM = 0.025;
+/** 여백이 이보다 좁으면 잘린 것으로 보고, CLEAR만큼 생기면 안 잘린 것으로 본다. */
+const CUT_ROOM = 0.005;
+const CLEAR_ROOM = 0.015;
+
+function rooms(recipe: Recipe, live: Landmarks, person: NormalizedBox, confidence: number) {
+  const { subject } = recipe;
+  // 팔을 머리 위로 들면 사람 틀의 윗변은 머리가 아니라 손이다. 그때는 머리가 잘렸는지 알 수 없다.
+  const armsUp = (landmarks: Landmarks) => {
+    const shoulders = [landmarks.leftShoulder, landmarks.rightShoulder].filter((point) => confidentPoint(point, confidence));
+    const hands = [landmarks.leftElbow, landmarks.rightElbow, landmarks.leftWrist, landmarks.rightWrist].filter((point) => confidentPoint(point, confidence));
+    return shoulders.length === 0 || hands.some((hand) => hand!.y < Math.min(...shoulders.map((point) => point!.y)));
+  };
+  return {
+    footRoom: recipe.crop === 'full-body' && 1 - (subject.y + subject.height) >= MIN_REFERENCE_ROOM ? 1 - (person.y + person.height) : null,
+    headRoom: subject.y >= MIN_REFERENCE_ROOM && !armsUp(recipe.landmarks) && !armsUp(live) ? person.y : null,
+  };
+}
+
 /** 레시피와 지금 화면의 차이를 항목별로 잰다. AI가 아니라 단순 계산이다. */
 export function measure(
   recipe: Recipe,
@@ -249,6 +314,10 @@ export function measure(
     poseFocus,
     poseLimbs,
     crop: liveCrop,
+    cropGoal: cropDifference(recipe, liveCrop, live.landmarks, live.person, confidence),
+    ...rooms(recipe, live.allLandmarks, live.fullPerson ?? live.person, confidence),
+    lens: recipe.lens != null && live.shownZoom != null && !lensMatches(recipe.lens, live.shownZoom)
+      && (recipe.lens !== 0.5 || (live.minShownZoom ?? 1) < 0.75) ? recipe.lens : null,
   };
 }
 
@@ -272,7 +341,7 @@ export function poseIsOff(
 
 /**
  * 차이 중에서 지금 말할 한 가지를 고른다.
- * 순서는 거리, 좌우, 위아래, 기울기, 포즈, 초점이다. 큰 것부터 맞춰야 뒤의 안내가 의미가 있다.
+ * 순서는 렌즈, 거리, 좌우, 위아래, 잘린 발과 머리, 기울기, 포즈, 초점이다. 큰 것부터 맞춰야 뒤의 안내가 의미가 있다.
  * active는 지금 화면에 떠 있는 안내다. 떠 있는 안내는 조금 더 깐깐한 선을 넘어야 꺼진다(완충).
  */
 export function chooseInstruction(
@@ -289,6 +358,9 @@ export function chooseInstruction(
   const pick = (instruction: InstructionId, deviation: number, base: number): Choice => (
     { instruction, strength: strength(deviation, base) }
   );
+
+  // 렌즈를 바꾸면 사람 크기가 크게 달라진다. 그래서 거리보다 먼저 말한다.
+  if (measurement.lens != null) return { instruction: 'switch-lens', strength: 'small' };
 
   const scale = measurement.scaleRatio - 1;
   if (scale < -limit(config.scaleTolerance, 'move-closer')) return pick('move-closer', scale, config.scaleTolerance);
@@ -308,6 +380,17 @@ export function chooseInstruction(
   }
   if (vertical < -limit(config.offsetToleranceY, 'tilt-camera-up')) {
     return pick('tilt-camera-up', vertical, config.offsetToleranceY);
+  }
+
+  // 자리와 크기가 합격선 안이어도 발이나 머리가 살짝 잘릴 수 있다.
+  const feetCut = measurement.footRoom != null && measurement.footRoom < (active === 'feet-cut' ? CLEAR_ROOM : CUT_ROOM);
+  const headCut = measurement.headRoom != null && measurement.headRoom < (active === 'head-cut' ? CLEAR_ROOM : CUT_ROOM);
+  if (feetCut || headCut) {
+    // 카메라만 움직여서는 반대쪽이 잘리거나 자리가 어긋나면, 뒤로 가야 다 들어온다.
+    const need = CLEAR_ROOM - (feetCut ? measurement.footRoom! : measurement.headRoom!);
+    const room = config.offsetToleranceY + (feetCut ? vertical : -vertical);
+    if ((feetCut && headCut) || need > room) return { instruction: 'move-back', strength: 'small' };
+    return { instruction: feetCut ? 'feet-cut' : 'head-cut', strength: 'small' };
   }
 
   const roll = measurement.rollOffset;

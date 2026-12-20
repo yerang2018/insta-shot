@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { activeLensIndex, lensPresets, nextDragZoom, nextPinchZoom, shownZoomLabel } from './lens.ts';
+import { focalLengthFrom, referenceLens, activeLensIndex, lensPresets, nextDragZoom, nextPinchZoom, shownZoomLabel } from './lens.ts';
 
 test('아이폰 13처럼 초광각과 광각이 있으면 .5와 1만 나온다', () => {
   assert.deepEqual(lensPresets(true, 1, [2]), [{ label: '.5', zoom: 1 }, { label: '1', zoom: 2 }]);
@@ -42,4 +42,20 @@ test('배율 버튼을 왼쪽으로 끌면 확대, 오른쪽으로 끌면 축소
   assert.equal(nextDragZoom(2, -1000, 400, 1, 10), 10);
   assert.equal(nextDragZoom(2, 1000, 400, 1, 10), 1);
   assert.equal(nextDragZoom(2, -100, 0, 1, 10), 2);
+});
+
+test('사진에 적힌 초점거리로 레퍼런스 렌즈를 고른다', () => {
+  assert.equal(referenceLens(13), 0.5);
+  assert.equal(referenceLens(14), 0.5);
+  assert.equal(referenceLens(24), 1);
+  assert.equal(referenceLens(26), 1);
+  assert.equal(referenceLens(52), 2);
+  assert.equal(referenceLens(85), 2);
+  for (const bad of [null, undefined, 0, NaN, 5000]) assert.equal(referenceLens(bad), null);
+});
+
+test('사진 정보에서 초점거리만 꺼낸다', () => {
+  assert.equal(focalLengthFrom({ FocalLenIn35mmFilm: 26, GPSLatitude: 37 }), 26);
+  assert.equal(focalLengthFrom({ FocalLengthIn35mmFilm: '13' }), 13);
+  for (const none of [null, undefined, {}, { FocalLenIn35mmFilm: 'x' }, { FocalLenIn35mmFilm: 0 }]) assert.equal(focalLengthFrom(none), null);
 });

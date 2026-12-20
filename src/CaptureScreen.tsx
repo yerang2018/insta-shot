@@ -66,7 +66,8 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
   const oneX = lenses.find((lens) => lens.label === '1')?.zoom ?? device?.minZoom ?? 1;
   const activeZoom = (facing === 'back' ? settings.zoom : null) ?? oneX;
   // 두 손가락으로 벌리면 확대, 오므리면 축소. 기본 카메라처럼 화면의 5배까지만 간다.
-  const pinch = useRef({ minZoom: 1, maxZoom: 1, zoom: 1, enabled: false, overlay: false, startDistance: 0, startZoom: 1, width, onSettings });
+  const pinch = useRef({ minZoom: 1, maxZoom: 1, zoom: 1, enabled: false, overlay: false, startDistance: 0, startZoom: 1, oneX, width, onSettings });
+  pinch.current.oneX = oneX;
   pinch.current.width = width;
   pinch.current.minZoom = device?.minZoom ?? 1;
   pinch.current.maxZoom = Math.max(device?.minZoom ?? 1, Math.min(device?.maxZoom ?? 1, oneX * MAX_SHOWN_ZOOM));
@@ -173,6 +174,8 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
     if (!current || !on) return;
     const tilt = readTilt(gravity.current.x, gravity.current.y, observation.frameAspect, lastRotation.current, gravity.current.z);
     if (tilt.rollDegrees != null) observation.rollDegrees = tilt.rollDegrees;
+    observation.shownZoom = pinch.current.zoom / pinch.current.oneX;
+    observation.minShownZoom = pinch.current.minZoom / pinch.current.oneX;
     const output = current.update(observation, timestamp * 1000);
     setShown((old) => old?.phrase === output.phrase && old.ready === output.ready ? old : { phrase: output.phrase, ready: output.ready });
     // 포즈 안내 중에만 값이 있어서, 다른 때는 화면을 다시 그리지 않는다.

@@ -191,8 +191,7 @@ function gradeShot(
 
   const evaluation = evaluateOnce(built.recipe, shot.observation, config);
   const got = evaluation.instruction;
-  const focus = evaluation.measurement.status === 'measured' ? evaluation.measurement.poseFocus : null;
-  const said = `"${phraseForGuidance(got, evaluation.strength, focus)}"`;
+  const said = `"${phraseForGuidance(got, evaluation.strength, evaluation.measurement.status === 'measured' ? evaluation.measurement : {})}"`;
   const detail = describeMeasurement(evaluation.measurement, config);
   const result = (verdict: Verdict, note: string): ShotResult => ({
     caseName, file: shot.file, verdict, note, got, matchPercent: evaluation.matchPercent, measurement: evaluation.measurement,

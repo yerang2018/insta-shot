@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { focalLengthFrom } from './domain/lens';
 import { initialSession, MAX_REFERENCES, MIN_REFERENCES, sessionReducer } from './domain/session';
 import AnalysisPanel from './AnalysisPanel';
 import CaptureScreen, { DEFAULT_CAMERA_SETTINGS } from './CaptureScreen';
@@ -76,8 +77,8 @@ function FrameApp() {
     lock.current = true; setBusy(true); setNotice('');
     try {
       // The system picker grants access to selected photos; no broad library read permission is needed.
-      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: MAX_REFERENCES - references.length, orderedSelection: true, quality: 1, exif: false });
-      if (!result.canceled) dispatch({ type: 'add', photos: result.assets.map((asset) => ({ id: asset.assetId ?? asset.uri, uri: asset.uri, width: asset.width, height: asset.height })) });
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: MAX_REFERENCES - references.length, orderedSelection: true, quality: 1, exif: true });
+      if (!result.canceled) dispatch({ type: 'add', photos: result.assets.map((asset) => ({ id: asset.assetId ?? asset.uri, uri: asset.uri, width: asset.width, height: asset.height, focalLength35mm: focalLengthFrom(asset.exif) })) });
     } catch { setNotice('사진을 불러오지 못했어요. 사진 접근 설정을 확인하고 다시 선택해 주세요.'); }
     finally { lock.current = false; setBusy(false); }
   }

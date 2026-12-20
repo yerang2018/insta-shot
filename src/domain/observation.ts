@@ -18,6 +18,10 @@ export type Observation = {
   rollDegrees?: number;
   /** 사람 자리가 얼마나 흐린지(0 또렷함 ~ 1 아주 흐림). 잴 수 없으면 없다. */
   blur?: number;
+  /** 지금 카메라 배율(화면에 보이는 값, 1배가 1). 사진에는 없다. */
+  shownZoom?: number;
+  /** 이 폰에서 가장 넓게 찍는 배율(화면에 보이는 값). */
+  minShownZoom?: number;
 };
 
 /** 사람 틀이 비교 틀의 어느 가장자리에 닿았는지(= 그쪽으로 몸이 잘렸는지). */
@@ -139,6 +143,8 @@ export function projectIntoGuide(observation: Observation, targetAspect: number)
   if (typeof observation.rollDegrees === 'number' && Number.isFinite(observation.rollDegrees)) {
     projected.rollDegrees = observation.rollDegrees;
   }
+  if (observation.shownZoom != null && Number.isFinite(observation.shownZoom)) projected.shownZoom = observation.shownZoom;
+  if (observation.minShownZoom != null && Number.isFinite(observation.minShownZoom)) projected.minShownZoom = observation.minShownZoom;
   if (typeof observation.blur === 'number' && Number.isFinite(observation.blur)) projected.blur = observation.blur;
   return projected;
 }

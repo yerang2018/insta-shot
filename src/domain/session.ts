@@ -6,6 +6,8 @@ export type Photo = {
   uri: string;
   width: number;
   height: number;
+  /** 사진 파일에 적힌 초점거리(35mm 필름 기준). 없으면 null. */
+  focalLength35mm?: number | null;
 };
 
 export type Stage = 'references' | 'check' | 'camera' | 'review';

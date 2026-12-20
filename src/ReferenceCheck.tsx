@@ -42,7 +42,7 @@ export default function ReferenceCheck({ references, active, readings, onSelect 
     </View>
     <View accessibilityLiveRegion="polite" style={[s.status, good && s.good, bad && s.bad]}>
       {reading?.status === 'reading' && <ActivityIndicator size="small" color="#777B70" />}
-      <Text style={s.statusText}>{caution ?? readingPhrase(reading)}{good && reading?.status === 'ready' ? ` (${CROP_PHRASES[reading.recipe.crop]})` : ''}</Text>
+      <Text style={s.statusText}>{caution ?? readingPhrase(reading)}{good && reading?.status === 'ready' ? ` (${CROP_PHRASES[reading.recipe.crop]}${reading.recipe.lens == null ? '' : `, ${reading.recipe.lens}배로 찍은 사진`})` : ''}</Text>
     </View>
     {references.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.stripArea} contentContainerStyle={s.strip}>
       {references.map((photo, index) => <Pressable key={photo.id} accessibilityRole="button" accessibilityLabel={`레퍼런스 ${index + 1} 고르기`}

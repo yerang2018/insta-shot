@@ -50,9 +50,9 @@ test('비교기가 내놓을 수 있는 모든 부위와 방향에 문장이 있
 });
 
 test('포즈 안내가 아닐 때는 부위 정보가 있어도 원래 문장을 쓴다', () => {
-  assert.equal(phraseForGuidance('move-closer', 'small', focus({})), '한 걸음 앞으로');
-  assert.equal(phraseForGuidance('move-closer', 'large', focus({})), '훨씬 가까이 가요');
-  assert.equal(phraseForGuidance('adjust-pose', 'small', focus({})), '왼팔을 조금 더 올려 주세요');
+  assert.equal(phraseForGuidance('move-closer', 'small', { poseFocus: focus({}) }), '한 걸음 앞으로');
+  assert.equal(phraseForGuidance('move-closer', 'large', { poseFocus: focus({}) }), '훨씬 가까이 가요');
+  assert.equal(phraseForGuidance('adjust-pose', 'small', { poseFocus: focus({}) }), '왼팔을 조금 더 올려 주세요');
   assert.equal(phraseForGuidance('adjust-pose'), PHRASES['adjust-pose']);
 });
 

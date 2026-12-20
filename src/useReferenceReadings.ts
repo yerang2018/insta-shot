@@ -25,7 +25,7 @@ export function useReferenceReadings(references: Photo[]): Record<string, Refere
   }, []);
 
   useEffect(() => {
-    for (const { uri } of references) {
+    for (const { uri, focalLength35mm } of references) {
       if (started.current.has(uri)) continue;
       started.current.add(uri);
       const finish = (reading: ReferenceReading) => {
@@ -36,7 +36,7 @@ export function useReferenceReadings(references: Photo[]): Record<string, Refere
       queue.current = queue.current.then(async () => {
         try {
           const observation = await readPhoto(uri);
-          const result = buildRecipe(observation);
+          const result = buildRecipe(observation, { focalLength35mm });
           finish(result.ok
             ? { status: 'ready', observation, recipe: result.recipe }
             : { status: 'unusable', observation, reason: result.reason });

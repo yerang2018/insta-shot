@@ -1,7 +1,7 @@
 import { DEFAULT_GUIDANCE_CONFIG, evaluateOnce, poseIsOff, type GuidanceConfig, type InstructionId, type Strength } from './guidance.ts';
 import type { Observation } from './observation.ts';
 import type { LimbFocus } from './pose-limbs.ts';
-import type { Recipe } from './recipe.ts';
+import type { CropKind, Recipe } from './recipe.ts';
 
 /**
  * 찍은 사진 한 장을 레퍼런스와 비교해서 "무엇이 얼마나 달랐는지"를 정리한다.
@@ -10,7 +10,7 @@ import type { Recipe } from './recipe.ts';
  */
 
 /** 어긋난 항목. 사진에 보이는 그대로 적는다(사람이 작다, 왼쪽에 있다). */
-export type ReviewPoint = 'person-small' | 'person-large' | 'person-left' | 'person-right' | 'person-high' | 'person-low' | 'pose-differs';
+export type ReviewPoint = 'person-small' | 'person-large' | 'person-left' | 'person-right' | 'person-high' | 'person-low' | 'feet-cut' | 'head-cut' | 'pose-differs';
 
 export type ReviewFinding = {
   point: ReviewPoint;
@@ -37,6 +37,8 @@ export type ShotReview =
     nextStrength: Strength;
     /** 포즈가 어긋났을 때 가장 다른 부위. */
     poseFocus: LimbFocus | null;
+    /** 잘린 곳이 다를 때 레퍼런스에서는 어디까지 나왔는지. */
+    cropGoal: { wider: boolean; crop: CropKind } | null;
   };
 
 export function reviewShot(
@@ -57,6 +59,9 @@ export function reviewShot(
   add(scale < 0 ? 'person-small' : 'person-large', scale, config.scaleTolerance);
   add(measurement.horizontalOffset < 0 ? 'person-left' : 'person-right', measurement.horizontalOffset, config.offsetToleranceX);
   add(measurement.verticalOffset < 0 ? 'person-high' : 'person-low', measurement.verticalOffset, config.offsetToleranceY);
+  if (evaluation.instruction === 'feet-cut' || evaluation.instruction === 'head-cut') {
+    findings.push({ point: evaluation.instruction, severity: 1.5, amountPercent: 0 });
+  }
   if (measurement.poseScore != null && poseIsOff(measurement, config)) {
     // 포즈 점수는 100점 만점이라 다른 항목과 단위가 다르다. 합격선에서 0점까지를 "합격선의 1배에서 largeFactor배"로 편다.
     // 점수는 괜찮은데 팔다리 하나만 많이 다른 경우는 0으로 본다.
@@ -75,6 +80,7 @@ export function reviewShot(
     nextInstruction: evaluation.instruction,
     nextStrength: evaluation.strength,
     poseFocus: evaluation.instruction === 'adjust-pose' ? measurement.poseFocus : null,
+    cropGoal: measurement.cropGoal,
   };
 }
 

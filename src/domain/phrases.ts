@@ -1,3 +1,5 @@
+import type { ReferenceLens } from './lens.ts';
+import type { CropKind } from './recipe.ts';
 import { poseStrength, type InstructionId, type Strength } from './guidance.ts';
 import type { LimbFocus, LimbName, ScreenSide } from './pose-limbs.ts';
 import type { ReviewLevel, ReviewPoint, ShotReview } from './shot-review.ts';
@@ -22,6 +24,9 @@ export const PHRASES: Record<InstructionId, string> = {
   'level-tilted-right': '폰이 오른쪽으로 기울었어요',
   'adjust-pose': '포즈를 사진처럼 해 주세요',
   refocus: '초점이 흐려요, 사람을 톡 눌러요',
+  'switch-lens': '배율을 바꿔요',
+  'feet-cut': '발이 잘려요, 카메라를 아래로',
+  'head-cut': '머리가 잘려요, 카메라를 위로',
   hold: '좋아요, 지금 찍어요',
 };
 
@@ -38,6 +43,27 @@ export const STRONG_PHRASES: Partial<Record<InstructionId, string>> = {
 export function phraseFor(instruction: InstructionId, strength: Strength = 'small'): string {
   return (strength === 'large' ? STRONG_PHRASES[instruction] : undefined) ?? PHRASES[instruction];
 }
+
+/** 레퍼런스와 잘린 곳이 다를 때, 그냥 "뒤로" 대신 어디까지 나와야 하는지 말한다. 띄어쓰기를 빼고 16자 이하. */
+export const CROP_GOAL_PHRASES: Record<'wider' | 'tighter', Partial<Record<CropKind, string>>> = {
+  wider: {
+    'full-body': '발끝까지 나오게 뒤로 가요',
+    'knee-up': '무릎까지 나오게 뒤로 가요',
+    'waist-up': '허리까지 나오게 뒤로 가요',
+  },
+  tighter: {
+    'knee-up': '무릎 위만 나오게 앞으로 가요',
+    'waist-up': '허리 위만 나오게 앞으로 가요',
+    'chest-up': '가슴 위만 나오게 앞으로 가요',
+  },
+};
+
+/** 레퍼런스와 다른 렌즈로 보고 있을 때. */
+export const LENS_PHRASES: Record<ReferenceLens, string> = {
+  0.5: '배율을 0.5배로 바꿔요',
+  1: '배율을 1배로 바꿔요',
+  2: '배율을 2배로 바꿔요',
+};
 
 /** 레퍼런스 확인 화면과 촬영 화면의 상태 문장. */
 export const READING_PHRASES = {
@@ -139,13 +165,20 @@ export function posePhraseFor(focus: LimbFocus | null, strength: Strength = pose
     .replace(/\s+/g, ' ').trim();
 }
 
-/** 화면에 띄울 한 줄. 포즈 안내일 때만 부위까지 넣어서 말한다. */
+export type PhraseDetail = { poseFocus?: LimbFocus | null; cropGoal?: { wider: boolean; crop: CropKind } | null; lens?: ReferenceLens | null };
+
+/** 화면에 띄울 한 줄. 포즈는 부위까지, 거리는 어디까지 나와야 하는지까지, 렌즈는 배율까지 넣어서 말한다. */
 export function phraseForGuidance(
   instruction: InstructionId,
   strength: Strength = 'small',
-  poseFocus: LimbFocus | null = null,
+  { poseFocus = null, cropGoal = null, lens = null }: PhraseDetail = {},
 ): string {
-  return instruction === 'adjust-pose' ? posePhraseFor(poseFocus, strength) : phraseFor(instruction, strength);
+  if (instruction === 'adjust-pose') return posePhraseFor(poseFocus, strength);
+  if (instruction === 'switch-lens' && lens != null) return LENS_PHRASES[lens];
+  if (cropGoal != null && instruction === (cropGoal.wider ? 'move-back' : 'move-closer')) {
+    return CROP_GOAL_PHRASES[cropGoal.wider ? 'wider' : 'tighter'][cropGoal.crop] ?? phraseFor(instruction, strength);
+  }
+  return phraseFor(instruction, strength);
 }
 
 /** 찍은 사진을 레퍼런스와 비교한 뒤 결과 화면에 띄우는 한 줄 평가. */
@@ -164,6 +197,8 @@ export const REVIEW_POINTS: Record<ReviewPoint, string> = {
   'person-right': '사람이 레퍼런스보다 오른쪽에 있어요',
   'person-high': '사람이 레퍼런스보다 위쪽에 있어요',
   'person-low': '사람이 레퍼런스보다 아래쪽에 있어요',
+  'feet-cut': '발이 잘렸어요',
+  'head-cut': '머리가 잘렸어요',
   'pose-differs': '포즈가 레퍼런스와 달라요',
 };
 
@@ -180,6 +215,6 @@ export function reviewTextFor(review: ShotReview, maxPoints = 2): ReviewText {
     points: review.findings.slice(0, maxPoints).map((finding) => REVIEW_POINTS[finding.point].replace('{n}', String(finding.amountPercent))),
     next: review.nextInstruction === 'hold'
       ? null
-      : REVIEW_NEXT_PREFIX + phraseForGuidance(review.nextInstruction, review.nextStrength, review.poseFocus),
+      : REVIEW_NEXT_PREFIX + phraseForGuidance(review.nextInstruction, review.nextStrength, { poseFocus: review.poseFocus, cropGoal: review.cropGoal }),
   };
 }

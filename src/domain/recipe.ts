@@ -1,3 +1,4 @@
+import { referenceLens, type ReferenceLens } from './lens.ts';
 import type { NormalizedBox, NormalizedPoint, PoseJoint } from './pose-comparison.ts';
 import { isUsableAspect, isUsableBox, type Observation } from './observation.ts';
 
@@ -34,6 +35,8 @@ export type Recipe = {
   landmarks: Partial<Record<PoseJoint, NormalizedPoint>>;
   /** 레퍼런스의 좌우 기울기(도). 사진에서는 알 수 없어 0으로 둔다. */
   rollDegrees: number;
+  /** 레퍼런스를 찍은 렌즈 배율. 사진 파일에 정보가 없으면 null. */
+  lens: ReferenceLens | null;
   /** 사람이 붙인 이름. 예: "돌담길 전신". */
   label: string | null;
   /** 장소. 장소별 인기 구도에서 쓴다. */
@@ -45,6 +48,8 @@ export type RecipeResult = { ok: true; recipe: Recipe } | { ok: false; reason: R
 
 export type RecipeOptions = {
   source?: Recipe['source'];
+  /** 사진 파일에 적힌 초점거리(35mm 필름 기준). */
+  focalLength35mm?: number | null;
   label?: string | null;
   place?: RecipePlace | null;
 };
@@ -144,6 +149,7 @@ export function buildRecipe(observation: Observation, options: RecipeOptions = {
       noseY: noseY(landmarks),
       landmarks,
       rollDegrees: 0,
+      lens: referenceLens(options.focalLength35mm),
       label: options.label ?? null,
       place: options.place ?? null,
     },

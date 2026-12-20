@@ -2,6 +2,13 @@
 
 Read DESIGN.md (Korean blueprint, source of truth), then AGENTS.md, before changes. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-20 night: framing guidance, part 1 (Claude, on the Mac)
+
+- Plan for framing, in order: cut-off and lens (this change), phone height and tilt (experiment first), background, then distance and position accuracy. Pose stays required for the green light.
+- `guidance.ts`: `cropGoal` names how far down the body the reference goes; `feet-cut` and `head-cut` block the green light; `switch-lens` comes before distance. `lens.ts` maps EXIF focal length to 0.5, 1 or 2. Only the focal length is read from EXIF.
+- Checked on the Mac: 194 tests; 8 new crop pictures read by Apple Vision all gave the intended sentence; pose set unchanged. A long coat (u16) was first mistaken for a waist-up shot, fixed with a body proportion check.
+- Not checked: the phone, lens guidance with a real 0.5x photo, and whether Instagram downloads keep focal length (most are expected not to).
+
 ## 2026-12-20 22:00: pinch zoom did nothing on the phone (Claude, on the Mac)
 
 - Reported by 예랑님 on the iPhone 13. Cause, from reading the code: VisionCamera's preview is a plain `UIView`, which takes one finger only, so the second finger never reached React Native.

@@ -11,6 +11,7 @@ import {
   type ScaleBasis,
   type Strength,
 } from './guidance.ts';
+import type { ReferenceLens } from './lens.ts';
 import type { Observation } from './observation.ts';
 import { phraseFor, phraseForGuidance } from './phrases.ts';
 import { worstLimb, type LimbFocus } from './pose-limbs.ts';
@@ -80,6 +81,7 @@ export type GuidanceSession = {
   reset(): void;
 };
 
+type CropGoal = NonNullable<Extract<Measurement, { status: 'measured' }>['cropGoal']>;
 type Measured = Extract<Measurement, { status: 'measured' }>;
 
 /** 촬영 한 번 동안 이어지는 안내. 레시피 하나당 하나를 만든다. */
@@ -101,6 +103,9 @@ export function createGuidanceSession(
   let focusCandidateSinceMs = 0;
   /** "조금 더"라고 말하기 시작했으면 같은 부위에서는 "더"로 돌아가지 않는다. 문장이 왔다 갔다 하지 않게 한다. */
   let focusStrength: Strength = 'large';
+  /** 거리 안내를 하는 동안 한 번 말한 "발끝까지 나오게"는 그 안내가 끝날 때까지 그대로 둔다. */
+  let cropGoal: CropGoal | null = null;
+  let lens: ReferenceLens | null = null;
   let lastOutput: GuidanceOutput | null = null;
 
   function reset() {
@@ -115,6 +120,7 @@ export function createGuidanceSession(
     focus = null;
     focusCandidate = null;
     focusCandidateSinceMs = 0;
+    cropGoal = null;
     lastOutput = null;
   }
 
@@ -195,6 +201,10 @@ export function createGuidanceSession(
       poseFocus: worstLimb(poseLimbs),
       poseLimbs,
       crop: raw.crop,
+      cropGoal: raw.cropGoal,
+      footRoom: blendOptional(previous.footRoom, raw.footRoom),
+      headRoom: blendOptional(previous.headRoom, raw.headRoom),
+      lens: raw.lens,
     };
   }
 
@@ -255,9 +265,14 @@ export function createGuidanceSession(
     updateFocus(smoothed, nowMs);
     if (focus == null || focusKey(focus) !== spokenBefore || focusStrength === 'large') focusStrength = poseStrength(focus);
 
+    const goalFits = (goal: CropGoal | null) => goal != null && displayed?.instruction === (goal.wider ? 'move-back' : 'move-closer');
+    if (goalFits(smoothed.cropGoal)) cropGoal = smoothed.cropGoal;
+    else if (!goalFits(cropGoal)) cropGoal = null;
+    if (smoothed.lens != null) lens = smoothed.lens;
+
     lastOutput = {
       ...displayed,
-      phrase: phraseForGuidance(displayed.instruction, displayed.instruction === 'adjust-pose' ? focusStrength : displayed.strength, focus),
+      phrase: phraseForGuidance(displayed.instruction, displayed.instruction === 'adjust-pose' ? focusStrength : displayed.strength, { poseFocus: focus, cropGoal, lens }),
       poseFocus: focus,
       // 거리를 잴 자가 하나도 없으면 맞았는지 알 수 없으니 초록불을 켜지 않는다.
       ready: displayed.instruction === 'hold' && smoothed.scaleBasis !== 'unknown' && nowMs - displayedSinceMs >= timing.readyDelayMs,

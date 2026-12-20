@@ -15,6 +15,34 @@ export function lensPresets(hasUltraWide: boolean, minZoom: number, switchFactor
   });
 }
 
+/** 레퍼런스를 찍은 렌즈. 화면에 보이는 배율로 적는다. */
+export type ReferenceLens = 0.5 | 1 | 2;
+
+/** 아이폰 기본(1배) 렌즈의 초점거리(35mm 필름 기준, mm). */
+const MAIN_LENS_MM = 26;
+
+/**
+ * 사진 파일에 적힌 초점거리(35mm 필름 기준)로 어느 배율에서 찍었는지 고른다.
+ * 2배보다 더 당겨 찍은 사진도 2로 본다. 폰에서 그보다 확대하면 화질이 많이 나빠지기 때문이다.
+ * 정보가 없거나 이상하면 null. 이때는 렌즈에 대해 아무 말도 하지 않는다.
+ */
+export function referenceLens(focalLength35mm: number | null | undefined): ReferenceLens | null {
+  if (typeof focalLength35mm !== 'number' || !Number.isFinite(focalLength35mm) || focalLength35mm < 8 || focalLength35mm > 1000) return null;
+  const shown = focalLength35mm / MAIN_LENS_MM;
+  return shown < 0.75 ? 0.5 : shown < 1.5 ? 1 : 2;
+}
+
+/** 사진 정보(EXIF)에서 초점거리만 꺼낸다. 찍은 장소 같은 나머지 정보는 쓰지도 저장하지도 않는다. */
+export function focalLengthFrom(exif: Record<string, unknown> | null | undefined): number | null {
+  const value = Number(exif?.FocalLenIn35mmFilm ?? exif?.FocalLengthIn35mmFilm);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** 지금 화면 배율(1배 기준)이 레퍼런스 렌즈와 같은 무리인지. */
+export function lensMatches(lens: ReferenceLens, shownZoom: number): boolean {
+  return lens === 0.5 ? shownZoom < 0.75 : lens === 1 ? shownZoom >= 0.75 && shownZoom < 1.5 : shownZoom >= 1.5;
+}
+
 /** 두 손가락으로 확대할 때 화면에 보이는 배율의 최대. 기본 카메라의 디지털 확대와 비슷하게 잡았다. */
 export const MAX_SHOWN_ZOOM = 5;
 
