@@ -8,7 +8,7 @@ import { Camera, CommonResolutions, useCameraDevice, useCameraPermission, useFra
 import { scheduleOnRN } from 'react-native-worklets';
 import { SCALE_BASIS_NAMES } from './domain/guidance';
 import { createGuidanceSession, type GuidanceOutput } from './domain/guidance-session';
-import { MAX_SHOWN_ZOOM, activeLensIndex, lensPresets, nextPinchZoom, shownZoomLabel } from './domain/lens';
+import { MAX_SHOWN_ZOOM, activeLensIndex, lensPresets, nextDragZoom, nextPinchZoom, shownZoomLabel } from './domain/lens';
 import { observationFromValues } from './domain/observation-values';
 import { FOLLOWING_PHRASE } from './domain/phrases';
 import type { Photo } from './domain/session';
@@ -66,7 +66,8 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
   const oneX = lenses.find((lens) => lens.label === '1')?.zoom ?? device?.minZoom ?? 1;
   const activeZoom = (facing === 'back' ? settings.zoom : null) ?? oneX;
   // 두 손가락으로 벌리면 확대, 오므리면 축소. 기본 카메라처럼 화면의 5배까지만 간다.
-  const pinch = useRef({ minZoom: 1, maxZoom: 1, zoom: 1, enabled: false, startDistance: 0, startZoom: 1, onSettings });
+  const pinch = useRef({ minZoom: 1, maxZoom: 1, zoom: 1, enabled: false, startDistance: 0, startZoom: 1, width, onSettings });
+  pinch.current.width = width;
   pinch.current.minZoom = device?.minZoom ?? 1;
   pinch.current.maxZoom = Math.max(device?.minZoom ?? 1, Math.min(device?.maxZoom ?? 1, oneX * MAX_SHOWN_ZOOM));
   pinch.current.zoom = activeZoom;
@@ -85,6 +86,18 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
       // 손가락 하나를 뗐다가 다시 댄 뒤에는 그 자리에서 다시 시작한다.
       if (state.startDistance <= 0) { state.startDistance = distance; state.startZoom = state.zoom; return; }
       const zoom = nextPinchZoom(state.startZoom, distance / state.startDistance, state.minZoom, state.maxZoom);
+      if (Math.abs(zoom - state.zoom) / state.zoom >= 0.01) state.onSettings({ zoom });
+    },
+  }), []);
+  // 배율 버튼을 누른 채 옆으로 끌면 배율이 이어서 바뀐다. 그냥 누르면 그 렌즈로 간다.
+  const lensDragResponder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponderCapture: (event, gesture) => pinch.current.enabled && event.nativeEvent.touches.length === 1
+      && Math.abs(gesture.dx) > 8 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
+    onPanResponderGrant: () => { pinch.current.startZoom = pinch.current.zoom; },
+    onPanResponderMove: (_event, gesture) => {
+      const state = pinch.current;
+      const zoom = nextDragZoom(state.startZoom, gesture.dx, state.width, state.minZoom, state.maxZoom);
       if (Math.abs(zoom - state.zoom) / state.zoom >= 0.01) state.onSettings({ zoom });
     },
   }), []);
@@ -281,7 +294,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
       {countdown != null && <View pointerEvents="none" style={s.countdownArea}><Text style={[s.countdown, iconTurn]}>{countdown}</Text></View>}
       {switching && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000' }]} />}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: blink }]} />
-      {lenses.length > 1 && <View style={[s.lensRow, { bottom: width * 0.038, transform: [{ translateX: lensShift }] }]} pointerEvents="box-none">{lenses.map((lens, index) => {
+      {lenses.length > 1 && <View style={[s.lensRow, { bottom: width * 0.038, transform: [{ translateX: lensShift }] }]} pointerEvents="box-none" {...lensDragResponder.panHandlers}>{lenses.map((lens, index) => {
         const on = index === activeLensIndex(lenses, activeZoom);
         return <Pressable key={lens.label} accessibilityRole="button" accessibilityLabel={`${lens.label}배`} accessibilityState={{ selected: on }} hitSlop={8}
           onPress={() => onSettings({ zoom: lens.zoom })} style={[s.lens, { width: pill.lens, height: pill.lens, borderRadius: pill.lens / 2 }, on && s.lensOn]}><Text style={[s.lensText, { fontSize: width * 0.039 }, on && { color: YELLOW }, iconTurn]}>{on ? `${shownZoomLabel(lens, activeZoom, oneX)}×` : lens.label}</Text></Pressable>;

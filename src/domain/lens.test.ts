@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { activeLensIndex, lensPresets, nextPinchZoom, shownZoomLabel } from './lens.ts';
+import { activeLensIndex, lensPresets, nextDragZoom, nextPinchZoom, shownZoomLabel } from './lens.ts';
 
 test('아이폰 13처럼 초광각과 광각이 있으면 .5와 1만 나온다', () => {
   assert.deepEqual(lensPresets(true, 1, [2]), [{ label: '.5', zoom: 1 }, { label: '1', zoom: 2 }]);
@@ -33,4 +33,13 @@ test('확대 중에는 아래쪽 렌즈 버튼이 켜지고 지금 배율을 보
   assert.equal(shownZoomLabel(lenses[1]!, 2, 2), '1');
   assert.equal(shownZoomLabel(lenses[1]!, 2.8, 2), '1.4');
   assert.equal(shownZoomLabel(lenses[0]!, 1.6, 2), '.8');
+});
+
+test('배율 버튼을 왼쪽으로 끌면 확대, 오른쪽으로 끌면 축소된다', () => {
+  assert.equal(nextDragZoom(2, -100, 400, 1, 10), 4);
+  assert.equal(nextDragZoom(2, 100, 400, 1, 10), 1);
+  assert.equal(nextDragZoom(2, 0, 400, 1, 10), 2);
+  assert.equal(nextDragZoom(2, -1000, 400, 1, 10), 10);
+  assert.equal(nextDragZoom(2, 1000, 400, 1, 10), 1);
+  assert.equal(nextDragZoom(2, -100, 0, 1, 10), 2);
 });
