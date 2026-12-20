@@ -4,7 +4,7 @@ import * as Haptics from 'expo-haptics';
 import { Accelerometer } from 'expo-sensors';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Camera, CommonResolutions, useCameraDevice, useCameraPermission, useFrameOutput, usePhotoOutput, type Frame } from 'react-native-vision-camera';
+import { Camera, type CameraRef, CommonResolutions, useCameraDevice, useCameraPermission, useFrameOutput, usePhotoOutput, type Frame } from 'react-native-vision-camera';
 import { scheduleOnRN } from 'react-native-worklets';
 import { SCALE_BASIS_NAMES } from './domain/guidance';
 import { createGuidanceSession, type GuidanceOutput } from './domain/guidance-session';
@@ -109,6 +109,11 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
   const [connectedId, setConnectedId] = useState<string | null>(null);
   const switching = connectedId != null && connectedId !== device?.id;
   const cameraReady = running && !switching;
+  const camera = useRef<CameraRef>(null);
+  function focusAt(x: number, y: number) {
+    if (!cameraReady) return;
+    void camera.current?.focusTo({ x, y }).catch((cause: unknown) => console.warn('focus failed', cause));
+  }
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   // 고장 알림은 읽을 때까지 두고, 준비 중 안내만 저절로 사라지게 한다.
@@ -277,7 +282,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
   return <View style={s.root}>
     <View style={[s.preview, { top: previewTop, width, height: previewHeight }]} {...pinchResponder.panHandlers}>
       {hasPermission && device ? <Camera style={StyleSheet.absoluteFill} device={device} isActive outputs={outputs} zoom={switching ? undefined : activeZoom} resizeMode="cover"
-        enableNativeTapToFocusGesture onConfigured={() => setConnectedId(device.id)}
+        ref={camera} onConfigured={() => setConnectedId(device.id)}
         onStarted={() => setRunning(true)} onStopped={() => { setRunning(false); live.current.session?.reset(); setShown(null); setLimb(null); }}
         onError={(error) => { console.warn('camera error', error.message); setConnectedId(null); setNotice('카메라에 문제가 생겼어요. 뒤로 갔다가 다시 열어 주세요.'); }} />
         : <View style={s.permission}>
@@ -286,6 +291,8 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
             <Text style={s.permissionButtonText}>{canRequestPermission ? '허용하기' : '설정 열기'}</Text>
           </Pressable>}
         </View>}
+      {/* 카메라 화면은 손가락을 하나만 받는다. 그래서 그 위에 투명한 판을 덮어 두 손가락 확대와 눌러서 초점 맞추기를 받는다. */}
+      {hasPermission && device && <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={(event) => focusAt(event.nativeEvent.locationX, event.nativeEvent.locationY)} />}
       {grid && <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         {(['33.333%', '66.667%'] as const).map((at) => <React.Fragment key={at}><View style={[s.gridV, { left: at }]} /><View style={[s.gridH, { top: at }]} /></React.Fragment>)}
       </View>}

@@ -2,6 +2,13 @@
 
 Read DESIGN.md (Korean blueprint, source of truth), then AGENTS.md, before changes. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-20 22:00: pinch zoom did nothing on the phone (Claude, on the Mac)
+
+- Reported by 예랑님 on the iPhone 13. Cause, from reading the code: VisionCamera's preview is a plain `UIView`, which takes one finger only, so the second finger never reached React Native.
+- Fix in `CaptureScreen.tsx`: a transparent `Pressable` covers the live camera and receives the touches. Tap to focus now goes through `CameraRef.focusTo`, because the library's own tap gesture sits under that layer.
+- With the reference overlay on, two fingers still resize the reference, not the zoom.
+- Typecheck and 181 tests pass, but they do not cover touches. Pinch and tap to focus still need a check on the phone.
+
 ## 2026-12-20 late: standing-pose guidance rewritten (Claude, on the Mac)
 
 - 예랑님 decided: standing poses first (sitting later), no green light when a limb is off by more than about 25 degrees, and sentences the photographer reads aloud to the subject.
