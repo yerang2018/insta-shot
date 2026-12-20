@@ -36,3 +36,12 @@ export function shownZoomLabel(lens: LensPreset, zoom: number, oneX: number): st
   if (Math.abs(zoom - lens.zoom) < 0.005 || oneX <= 0) return lens.label;
   return String(Math.round(zoom / oneX * 10) / 10).replace(/^0\./, '.');
 }
+
+/**
+ * 배율 버튼을 누른 채 옆으로 끌 때의 새 카메라 배율. 기본 카메라처럼 왼쪽으로 끌면 확대된다.
+ * 화면 너비의 4분의 1을 끌면 배율이 두 배(또는 절반)가 된다.
+ */
+export function nextDragZoom(startZoom: number, dx: number, screenWidth: number, minZoom: number, maxZoom: number): number {
+  if (!(screenWidth > 0) || !Number.isFinite(dx)) return startZoom;
+  return Math.min(maxZoom, Math.max(minZoom, startZoom * 2 ** (-dx / (screenWidth * 0.25))));
+}
