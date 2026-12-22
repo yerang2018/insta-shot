@@ -1,5 +1,7 @@
 # Local photo analysis server
 
+> **지금은 꺼 둔 코드입니다 (2026-12-19).** 촬영 안내는 폰 안에서 계산합니다(DESIGN.md 3번). 아래는 예전 Gemini 방식의 기록입니다.
+
 ## Current Gemini Live path (supersedes the periodic coach below)
 
 The camera overlay now uses `src/services/live.ts` and an authenticated local `/live` WebSocket gateway in `server/live.ts`. The server holds the long-lived Gemini key and opens one persistent Gemini Live connection (`gemini-3.8-live`, configurable with server-only GEMINI_LIVE_MODEL). No API key or provider token is returned to mobile code. Local transport is plain WS on the trusted LAN; the provider transport is WSS. This prototype uses server proxying rather than direct client access with ephemeral tokens.
@@ -8,7 +10,7 @@ Client sends selected references once, then sequential 640px camera JPEGs about 
 
 The gateway requests one short Korean instruction at a time. It waits for turn completion before another prompt, with a minimum 3-second prompt spacing, rather than interrupting ongoing answers. No automatic reconnect/fallback. Each session is capped at 60 seconds and six starts per hour per process, with one active session. Frames and transcripts are not logged/stored. Stop, disconnect, app backgrounding, camera flip and navigation close the client/provider connection; setup/response timeouts close idle/broken connections. Token/key and origin checks, per-image/body bounds, frame ordering and backpressure apply. The regular /analyze 20/hour cap is separate.
 
-Overlay labels source-frame age and measured capture-to-display time, hiding old instructions after 12 seconds. This is a Live network pipeline, not on-device frame processing; expo-camera still takes temporary snapshots and physical phone latency/shutter effects must be tested. A 1-fps upload does not promise 1-second instructions. Native development plan/prerequisites are in NATIVE_CAMERA_PLAN.md.
+Overlay labels source-frame age and measured capture-to-display time, hiding old instructions after 12 seconds. This is a Live network pipeline, not on-device frame processing; expo-camera still takes temporary snapshots and physical phone latency/shutter effects must be tested. A 1-fps upload does not promise 1-second instructions.
 
 2026-11-04 verification: raw provider setup succeeded in 1145 ms without media. Through the local gateway using only agent-generated geometric images: ready in 896 ms, first partial transcription at 4768 ms (3869 ms after its triggering frame reached the gateway). A separate bounded two-turn smoke produced complete instructions at 7304 and 14484 ms from session start, with provider turn latencies 6357 and 6327 ms. These are synthetic desktop measurements, NOT phone speed or semantic-quality guarantees. No user photos were automatically resent. Native on-device analysis is NOT implemented.
 

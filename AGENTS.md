@@ -1,4 +1,19 @@
 # Project instructions
-Read DESIGN.md first. It is the Korean product blueprint agreed with the user on 2026-12-19 and is the source of truth for direction, scope, build order and working rules. Where older text in this file, HANDOFF.md, NATIVE_CAMERA_PLAN.md or COLLABORATION.md conflicts with DESIGN.md, DESIGN.md wins. If the direction changes, update DESIGN.md before the code. Then read HANDOFF.md. The user is a coding beginner: give short Korean instructions, one step at a time. Support 1–10 reference photos. Latest approved default: local translucent reference overlay with selection/placement/opacity controls; AI guidance is optional and off initially. Preserve multi-reference selection and existing AI abilities, without calling the overlay AI. Never pass off static guides or sample output as AI. Do not commit photos or secrets. Keep model API keys on the backend. Use SDK-compatible Expo packages. Run npm run typecheck and npm test after relevant changes. Physical camera/save/gesture behavior requires phone testing; say what was actually tested. Update HANDOFF.md when handing off to Claude Code or Codex.
 
-Collaboration: read COLLABORATION.md. Work on the assigned personal/feature branch; main is the agreed shared version. Do not merge, force-push or overwrite another developer's work as part of routine edits. Each developer generates their own local environment using npm run setup:analysis. Local runtime addresses, personal file paths and historical session notes belong in ignored local-notes/, not shared handoff documents.
+DESIGN.md is the Korean product blueprint agreed with 예랑님 on 2026-12-19. It is the source of truth for direction, scope, build order and working rules. If any other text conflicts with it, DESIGN.md wins. If the direction changes, update DESIGN.md before the code. HANDOFF.md is the dated log of what was done, why, and what was really tested.
+
+## Working with 예랑님
+- Address the user as 예랑님, in polite and simple Korean. 예랑님 does not code: give short steps, one at a time.
+- Ask before large changes. Interview 예랑님 when a request is unclear.
+
+## Product rules
+- One reference photo, measured on the device, compared by rules, one short instruction at a time. No server AI while shooting. The old Gemini code stays switched off (`CLOUD_ANALYSIS_ENABLED = false`).
+- The shutter is always pressed by a person. No automatic capture.
+- Never present static guides or sample output as AI.
+
+## Working rules
+- The project is solo. Work on `yerang/work`. Merge into `main` only after 예랑님 has checked the result. No force-push.
+- Run `npm run typecheck` and `npm test` after code changes. Use SDK-compatible Expo packages.
+- Camera, save and gesture behaviour needs a real iPhone. Say what was actually tested and record it in HANDOFF.md.
+- Commit in small steps, say what changed and why, and push when finished.
+- Never commit photos, answer sheets or secrets. Keep model API keys on the backend. Local addresses and personal notes belong in the ignored `local-notes/`.
