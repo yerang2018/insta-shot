@@ -1,7 +1,7 @@
 import type { NormalizedBox, PoseAction, PoseJoint } from './pose-comparison.ts';
 import { faceBelowHorizon, projectIntoGuide, type Observation, type ProjectedObservation } from './observation.ts';
 import { lensMatches, type ReferenceLens } from './lens.ts';
-import { compareLimbs, postureOf, type LimbFocus } from './pose-limbs.ts';
+import { compareLimbs, looksSeatedFacing, postureOf, type LimbFocus } from './pose-limbs.ts';
 import {
   classifyCrop,
   confidentPoint,
@@ -37,7 +37,7 @@ export type GuidanceConfig = {
    * 레퍼런스를 몇 도로 찍었는지는 사진에서 알 수 없어서, 레퍼런스를 따라 찍을 때는 여유를 두고 잡는다.
    */
   maxPitchDownDegrees: number;
-  /** 레퍼런스가 앉은 사진이거나 다리가 안 보여 모를 때의 값. 앉은 사람은 낮아서 조금 더 내려다보게 된다. */
+  /** 앉은 레퍼런스일 때의 값. 앉은 사람은 낮아서 조금 더 내려다보게 된다. 앉았는지 섰는지 모르면 두 값의 가운데를 쓴다. */
   maxPitchDownSittingDegrees: number;
   /** 폰을 낮추라는 안내를 끄려면 합격선보다 이만큼 더 세워야 한다(도). */
   pitchReleaseMargin: number;
@@ -352,11 +352,18 @@ function looksShotFromAbove(recipe: Recipe): boolean {
 /** 폰이 얼굴보다 이만큼(도) 높으면 앉았는지 섰는지 다리로 가릴 수 없다. */
 const HIGH_VIEW_DEGREES = 8;
 
+/** 사람 틀의 높이가 너비의 이만큼이면 서 있는 사람으로 본다. */
+const STANDING_OUTLINE = 2.2;
+
 function pitchExcess(recipe: Recipe, pitchDown: number | undefined, posture: ReturnType<typeof postureOf>, config: GuidanceConfig): number | null {
   if (pitchDown == null || !Number.isFinite(pitchDown)) return null;
   if (recipe.maxPitchDownDegrees != null) return pitchDown - recipe.maxPitchDownDegrees;
   if (looksShotFromAbove(recipe)) return null;
-  return pitchDown - (posture === 'standing' ? config.maxPitchDownDegrees : config.maxPitchDownSittingDegrees);
+  const { maxPitchDownDegrees: standing, maxPitchDownSittingDegrees: sitting } = config;
+  if (posture === 'sitting' || looksSeatedFacing(recipe.landmarks)) return pitchDown - sitting;
+  // 긴 외투에 무릎이 가리면 자세를 모른다. 그래도 사람 틀이 길쭉하면 선 사람이다(앉은 사진은 정면 의자 두 장을 빼면 모두 2배 아래).
+  const tall = recipe.subject.height / (recipe.subject.width * recipe.aspect) >= STANDING_OUTLINE;
+  return pitchDown - (posture === 'standing' || tall ? standing : (standing + sitting) / 2);
 }
 
 /** 지금 배율이 안 맞을 때 바꿔야 할 렌즈. 레퍼런스의 렌즈를 모르면 말하지 않는다. */
