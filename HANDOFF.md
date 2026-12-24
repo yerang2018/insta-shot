@@ -2,6 +2,18 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-25 03:35: recommended compositions without a reference (Claude, in the cloud)
+
+예랑님 asked for guidance when no reference is attached, judged by the influencer photos they gave, not by Claude's taste. DESIGN.md 12-1 has the design.
+- `scripts/learn-compositions.ts` turns readings of those photos into `src/domain/composition-table.ts` (34 photos: 11 full body, 10 cut above the knee, 12 sitting, 1 unclear). Only medians and middle-half ranges are committed. 26 of the photos were read with Apple Vision on the Mac; the 8 sitting ones sent at 03:25 were read with MediaPipe in the cloud and **should be replaced with Apple Vision readings** (`--write` regenerates the table).
+- `src/domain/compositions.ts` picks the framing that needs the least movement and turns it into an ordinary recipe, so guidance.ts and guidance-session.ts are reused. Pose and posture checks are off in this mode.
+- App: "레퍼런스 없이 추천 구도로 찍기" on the start page, a chooser sheet on the capture screen (how much of the body, which side), and the review screen compares the shot with the recommended composition. The screen states the basis ("인플루언서 사진 34장을 재서 정한 기준이에요") and does not call it AI.
+- Guidance fixes that also change the reference mode: when tilting for headroom would cut the feet or head, it says move back instead of alternating between two sentences; shoulders and nose can measure size when the live person is cut off at the edge; the green light does not switch on while another instruction is about to replace it.
+
+Checked: typecheck, 229 tests. Simulated photographer (reacts late, shaky hands, joint noise, someone with a different body), 12 runs for each of 36 photos: reference mode 430/432 reached green, median 7.6 s, slowest tenth 11.8 s; recommendation mode 427/432, median 5.2 s, slowest tenth 9.4 s. In 31 of the 427 the final size was still off by more than the tolerance in the true (noise-free) picture, mostly turned bodies and long legs. Leaving each influencer photo out of its own table, the app calls 21 of 34 already good; of 22 ordinary public portraits, 1 (those were read with MediaPipe, so the comparison is rough). Both modes were also walked through on screen in a browser with a stand-in camera: start page, sentences, green light, chooser, shot, review.
+
+Not checked: none of this has run on a phone or with a real person. Upper-body framing has too few photos and is not in the table. The background is not read.
+
 ## 2026-12-25 03:24: stop talking sooner once a move is done (Claude, in the cloud)
 
 Simulated a photographer who does only what the app says (reacts 0.5 s late, keeps moving until the sentence changes), using the Apple Vision numbers of 예랑님's 28 usable captures as references, a slightly different body and pose, hand shake and joint noise. 99% already reached the green light, but people walked past the right spot because a finished "앞으로" stayed on screen for 350 ms after smoothing, and then heard "뒤로". New `releaseDelayMs: 150` in guidance-session.ts: starting a new instruction still needs 350 ms, but a finished move is withdrawn after 150 ms. Median time to green 9.8 s to 7.8 s, slowest tenth 18.9 s to 11.7 s; in the new unit test forward/back reversals fell from 21 of 40 runs to 2. The existing flicker tests still pass (100 ms did not).

@@ -1,3 +1,4 @@
+import type { CompositionPick, FramingId, Side } from './compositions.ts';
 import type { ReferenceLens } from './lens.ts';
 import type { CropKind } from './recipe.ts';
 import { poseStrength, type InstructionId, type Strength } from './guidance.ts';
@@ -45,6 +46,20 @@ export const STRONG_PHRASES: Partial<Record<InstructionId, string>> = {
 export function phraseFor(instruction: InstructionId, strength: Strength = 'small'): string {
   return (strength === 'large' ? STRONG_PHRASES[instruction] : undefined) ?? PHRASES[instruction];
 }
+
+/** 추천 구도로 찍을 때만 다르게 말하는 문장. 따라 할 사진이 없으니 "사진처럼"이라고 하지 않고, 왜 움직이는지를 짧게 붙인다. */
+export const RECOMMEND_PHRASES: Partial<Record<InstructionId, string>> = {
+  'tilt-camera-up': '머리 위가 비게 카메라를 위로',
+  'tilt-camera-down': '머리 위를 줄이게 카메라를 아래로',
+};
+
+/** 추천 구도의 이름. */
+export const FRAMING_NAMES: Record<FramingId, string> = { full: '전신', cut: '무릎 위', sitting: '앉은 모습' };
+export const SIDE_NAMES: Record<Side, string> = { left: '왼쪽', center: '가운데', right: '오른쪽' };
+export const PICKING_PHRASE = '어울리는 구도를 고르고 있어요';
+/** 추천의 기준을 솔직하게 적는다. AI가 아름다움을 판단하는 것처럼 말하지 않는다. */
+export const recommendBasis = (photos: number) => `인플루언서 사진 ${photos}장을 재서 정한 기준이에요`;
+export const compositionName = (pick: CompositionPick) => `${FRAMING_NAMES[pick.framing]} · ${SIDE_NAMES[pick.side]}`;
 
 /** 레퍼런스와 잘린 곳이 다를 때, 그냥 "뒤로" 대신 어디까지 나와야 하는지 말한다. 띄어쓰기를 빼고 16자 이하. */
 export const CROP_GOAL_PHRASES: Record<'wider' | 'tighter', Partial<Record<CropKind, string>>> = {
@@ -167,14 +182,16 @@ export function posePhraseFor(focus: LimbFocus | null, strength: Strength = pose
     .replace(/\s+/g, ' ').trim();
 }
 
-export type PhraseDetail = { poseFocus?: LimbFocus | null; cropGoal?: { wider: boolean; crop: CropKind } | null; lens?: ReferenceLens | null };
+export type PhraseDetail = { poseFocus?: LimbFocus | null; cropGoal?: { wider: boolean; crop: CropKind } | null; lens?: ReferenceLens | null; recommended?: boolean };
 
 /** 화면에 띄울 한 줄. 포즈는 부위까지, 거리는 어디까지 나와야 하는지까지, 렌즈는 배율까지 넣어서 말한다. */
 export function phraseForGuidance(
   instruction: InstructionId,
   strength: Strength = 'small',
-  { poseFocus = null, cropGoal = null, lens = null }: PhraseDetail = {},
+  { poseFocus = null, cropGoal = null, lens = null, recommended = false }: PhraseDetail = {},
 ): string {
+  const recommendPhrase = recommended ? RECOMMEND_PHRASES[instruction] : undefined;
+  if (recommendPhrase) return recommendPhrase;
   if (instruction === 'adjust-pose') return posePhraseFor(poseFocus, strength);
   if (instruction === 'switch-lens' && lens != null) return LENS_PHRASES[lens];
   if (cropGoal != null && instruction === (cropGoal.wider ? 'move-back' : 'move-closer')) {
@@ -210,13 +227,14 @@ export const REVIEW_NEXT_PREFIX = '다시 찍는다면: ';
 export type ReviewText = { headline: string; points: string[]; next: string | null };
 
 /** 결과 화면에 띄울 글. 어긋난 항목은 심한 것부터 최대 maxPoints개만 보여 준다. */
-export function reviewTextFor(review: ShotReview, maxPoints = 2): ReviewText {
+export function reviewTextFor(review: ShotReview, maxPoints = 2, recommended = false): ReviewText {
+  const against = (text: string) => (recommended ? text.replace('레퍼런스와 구도가', '추천 구도와').replace('레퍼런스', '추천 구도') : text);
   if (review.status === 'no-person') return { headline: REVIEW_HEADLINES['no-person'], points: [], next: null };
   return {
-    headline: REVIEW_HEADLINES[review.level],
-    points: review.findings.slice(0, maxPoints).map((finding) => REVIEW_POINTS[finding.point].replace('{n}', String(finding.amountPercent))),
+    headline: against(REVIEW_HEADLINES[review.level]),
+    points: review.findings.slice(0, maxPoints).map((finding) => against(REVIEW_POINTS[finding.point].replace('{n}', String(finding.amountPercent)))),
     next: review.nextInstruction === 'hold'
       ? null
-      : REVIEW_NEXT_PREFIX + phraseForGuidance(review.nextInstruction, review.nextStrength, { poseFocus: review.poseFocus, cropGoal: review.cropGoal }),
+      : REVIEW_NEXT_PREFIX + phraseForGuidance(review.nextInstruction, review.nextStrength, { poseFocus: review.poseFocus, cropGoal: review.cropGoal, recommended }),
   };
 }

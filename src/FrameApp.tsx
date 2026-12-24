@@ -4,7 +4,11 @@ import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { COMPOSITION_TABLE } from './domain/composition-table';
+import { COMPOSITION_CONFIG, compositionRecipe } from './domain/compositions';
+import { DEFAULT_GUIDANCE_CONFIG } from './domain/guidance';
 import { focalLengthFrom } from './domain/lens';
+import { compositionName, recommendBasis } from './domain/phrases';
 import { initialSession, MAX_REFERENCES, MIN_REFERENCES, sessionReducer } from './domain/session';
 import AnalysisPanel from './AnalysisPanel';
 import CaptureScreen, { DEFAULT_CAMERA_SETTINGS } from './CaptureScreen';
@@ -46,14 +50,18 @@ function FrameApp() {
   const lock = useRef(false);
   const { width } = useWindowDimensions();
   const tileWidth = (Math.min(width, 640) - 68) / 3;
-  const { stage, references, scene } = session;
+  const { stage, mode, references, scene } = session;
+  const recommend = mode === 'recommend';
   const analysisKey = JSON.stringify([references.map(p => p.uri), scene?.uri]);
   const currentAnalysis = analysis?.key === analysisKey ? analysis.result : null;
   const active = references.find((photo) => photo.id === activeId) ?? references[0];
   const readings = useReferenceReadings(references, (id, photo) => dispatch({ type: 'replace', id, photo }));
   const enough = references.length >= MIN_REFERENCES;
   const activeReading = active ? readings[active.uri] : undefined;
-  const review = useShotReview(stage === 'review' && !scene?.selfie ? scene?.uri ?? null : null, activeReading?.status === 'ready' ? activeReading.recipe : null, cameraSettings.poseOn);
+  // 추천 구도로 찍은 사진은 그때의 구도와, 나머지는 고른 레퍼런스와 견준다.
+  const compareWith = recommend ? (scene?.composition ? compositionRecipe(scene.composition, COMPOSITION_TABLE) : null) : activeReading?.status === 'ready' ? activeReading.recipe : null;
+  const review = useShotReview(stage === 'review' && !scene?.selfie ? scene?.uri ?? null : null, compareWith,
+    recommend ? COMPOSITION_CONFIG : { ...DEFAULT_GUIDANCE_CONFIG, checkPose: cameraSettings.poseOn });
 
   // 처음 불러온 목록 그대로면 다시 적지 않는다.
   const savedList = useRef(restored);
@@ -127,10 +135,10 @@ function FrameApp() {
     </View>;
   }
 
-  if (stage === 'camera' && active) return <View style={{ flex: 1, backgroundColor: '#000' }}>
+  if (stage === 'camera' && (active || recommend)) return <View style={{ flex: 1, backgroundColor: '#000' }}>
     <StatusBar style="light" />
     {visionProbe ? <SafeAreaView style={{ flex: 1 }}><VisionCameraProbe onClose={() => setVisionProbe(false)} /></SafeAreaView>
-      : <CaptureScreen references={references} active={active} reading={readings[active.uri]} lastShot={scene} settings={cameraSettings} onSettings={(change) => setCameraSettings((old) => ({ ...old, ...change }))} onSelect={setActiveId}
+      : <CaptureScreen recommend={recommend} references={references} active={active} reading={activeReading} lastShot={scene} settings={cameraSettings} onSettings={(change) => setCameraSettings((old) => ({ ...old, ...change }))} onSelect={setActiveId}
         onCaptured={(photo) => { dispatch({ type: 'captured', photo }); return saveToAlbum(photo.uri); }}
         onOpenShot={() => dispatch({ type: 'open-review' })} onBack={() => dispatch({ type: 'back' })}
         onOpenProbe={__DEV__ ? () => setVisionProbe(true) : undefined} />}
@@ -156,6 +164,10 @@ function FrameApp() {
           <Pressable accessibilityRole="button" onPress={() => setConfirmReset(false)} style={s.link}><Text style={s.clearText}>취소</Text></Pressable>
           <Pressable accessibilityRole="button" onPress={() => { setConfirmReset(false); dispatch({ type: 'reset' }); }} style={s.link}><Text style={[s.clearText, { color: c.accent }]}>모두 빼기</Text></Pressable>
         </View></View> : <Pressable accessibilityRole="button" disabled={busy} onPress={() => setConfirmReset(true)} style={s.link}><Text style={s.clearText}>모두 비우기</Text></Pressable>)}
+        <View style={s.recommendBox}>
+          <Button title="레퍼런스 없이 추천 구도로 찍기" secondary disabled={busy} onPress={() => dispatch({ type: 'open-recommend' })} />
+          <Text style={s.recommendNote}>{recommendBasis(COMPOSITION_TABLE.photos)}</Text>
+        </View>
         <Text style={s.privacyNote}>사진은 폰 안에서만 읽고, 밖으로 보내지 않아요.</Text>
       </ScrollView>}
 
@@ -166,19 +178,20 @@ function FrameApp() {
       </View>}
 
       {stage === 'review' && scene && <ScrollView key="review" contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-        {screenTitle('나란히 비교', '왼쪽이 레퍼런스, 오른쪽이 방금 찍은 사진이에요.')}
+        {recommend ? screenTitle('찍은 사진', scene.composition ? `추천 구도: ${compositionName(scene.composition)}` : '방금 찍은 사진이에요.')
+          : screenTitle('나란히 비교', '왼쪽이 레퍼런스, 오른쪽이 방금 찍은 사진이에요.')}
         <View style={s.compare}>
-          {active && <View style={s.compareSide}><Image source={{ uri: active.uri }} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel="레퍼런스 사진" /></View>}
+          {active && !recommend && <View style={s.compareSide}><Image source={{ uri: active.uri }} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel="레퍼런스 사진" /></View>}
           <View style={s.compareSide}><Image source={{ uri: scene.uri }} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel="방금 찍은 사진" /></View>
         </View>
         {review && <View accessibilityLiveRegion="polite" style={s.reviewBox}>
-          {review === 'reading' ? <Text style={s.reviewPoint}>찍은 사진을 레퍼런스와 비교하고 있어요</Text> : <>
+          {review === 'reading' ? <Text style={s.reviewPoint}>{recommend ? '찍은 사진을 추천 구도와 비교하고 있어요' : '찍은 사진을 레퍼런스와 비교하고 있어요'}</Text> : <>
             <Text style={s.reviewHeadline}>{review.headline}</Text>
             {review.points.map((point) => <Text key={point} style={s.reviewPoint}>{point}</Text>)}
             {review.next && <Text style={s.reviewNext}>{review.next}</Text>}
           </>}
         </View>}
-        {references.length > 1 && <><Text style={s.caption}>다른 레퍼런스와 비교하려면 사진을 누르세요.</Text>{strip()}</>}
+        {!recommend && references.length > 1 && <><Text style={s.caption}>다른 레퍼런스와 비교하려면 사진을 누르세요.</Text>{strip()}</>}
         {CLOUD_ANALYSIS_ENABLED && <AnalysisPanel key={analysisKey} references={references} scene={scene} result={currentAnalysis}
           onResult={result => setAnalysis({ key: analysisKey, result })} />}
         {confirmReset ? <View style={s.resetBox}><Text style={s.caption}>선택한 사진과 저장하지 않은 촬영 사진을 비울까요?</Text><View style={s.resetActions}>
@@ -207,7 +220,7 @@ const s = StyleSheet.create({
   button: { minHeight: 54, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 16, backgroundColor: c.ink, alignItems: 'center', justifyContent: 'center' }, buttonText: { fontSize: 14, fontWeight: '600', color: '#FFFDF7' }, secondaryButton: { backgroundColor: 'transparent', borderWidth: 1, borderColor: c.line }, secondaryText: { color: c.ink }, disabled: { opacity: 0.38 }, pressed: { opacity: 0.7 }, footer: { paddingHorizontal: 24, paddingTop: 12, paddingBottom: 16, borderTopWidth: 1, borderTopColor: c.line, backgroundColor: c.paper }, footerHint: { fontSize: 12, color: c.muted, textAlign: 'center', marginBottom: 10 }, footerRow: { flexDirection: 'row', gap: 10 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 22 }, back: { width: 32, minHeight: 44, justifyContent: 'center' }, backText: { fontSize: 25, color: c.ink }, screenTitle: { fontSize: 24, fontWeight: '600', letterSpacing: -1, color: c.ink, marginBottom: 5 }, cameraFrame: { aspectRatio: 3 / 4, width: '100%', backgroundColor: '#34372F', borderRadius: 16, overflow: 'hidden' }, vGuide: { position: 'absolute', top: 0, bottom: 0, width: 1, backgroundColor: '#FFFFFF55' }, hGuide: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: '#FFFFFF55' }, cameraBadge: { position: 'absolute', top: 16, left: 14, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#262722A0', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 20 }, liveDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: '#E6F5B6' }, cameraBadgeText: { color: '#FFFDF7', fontSize: 9, fontWeight: '600', letterSpacing: 1 },
   permissionPanel: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 }, permissionIcon: { fontSize: 44, color: '#D4D9BF', marginBottom: 18 }, permissionTitle: { fontSize: 17, color: '#F7F6F0', fontWeight: '600', textAlign: 'center' }, permissionDescription: { fontSize: 12, lineHeight: 21, color: '#BABEAE', textAlign: 'center', marginTop: 12 }, permissionButton: { marginTop: 25, paddingHorizontal: 20, paddingVertical: 14, borderRadius: 8, backgroundColor: '#E8ECD9' }, permissionButtonText: { color: '#34372F', fontSize: 12, fontWeight: '600' }, cameraControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }, control: { minHeight: 44, minWidth: 65, justifyContent: 'center' }, controlText: { fontSize: 12, color: c.ink }, cameraHint: { fontSize: 10, color: c.muted },
-  reviewBox: { borderRadius: 10, padding: 14, gap: 4, marginBottom: 14, backgroundColor: c.soft }, reviewHeadline: { fontSize: 16, lineHeight: 23, fontWeight: '600', color: c.ink }, reviewPoint: { fontSize: 14, lineHeight: 21, color: c.ink }, reviewNext: { fontSize: 14, lineHeight: 21, color: c.accent, marginTop: 4 }, clearText: { fontSize: 14, color: c.muted, textDecorationLine: 'underline' },
+  reviewBox: { borderRadius: 10, padding: 14, gap: 4, marginBottom: 14, backgroundColor: c.soft }, reviewHeadline: { fontSize: 16, lineHeight: 23, fontWeight: '600', color: c.ink }, reviewPoint: { fontSize: 14, lineHeight: 21, color: c.ink }, reviewNext: { fontSize: 14, lineHeight: 21, color: c.accent, marginTop: 4 }, recommendBox: { marginTop: 22, gap: 8 }, recommendNote: { fontSize: 12, lineHeight: 18, color: c.muted, textAlign: 'center' }, clearText: { fontSize: 14, color: c.muted, textDecorationLine: 'underline' },
   compare: { flexDirection: 'row', gap: 8, marginBottom: 14 }, compareSide: { flex: 1, aspectRatio: 3 / 4, borderRadius: 10, overflow: 'hidden', backgroundColor: '#DDDFD3' }, stripActive: { borderWidth: 2, borderColor: c.accent },
   strip: { gap: 8, paddingVertical: 4 }, stripPhoto: { width: 74, height: 96, borderRadius: 7, overflow: 'hidden', backgroundColor: c.soft }, reviewFrame: { width: '100%', aspectRatio: 3 / 4, borderRadius: 14, overflow: 'hidden', backgroundColor: '#DDDFD3' }, comingCard: { borderRadius: 14, padding: 20, backgroundColor: '#ECEEE1', marginTop: 24 }, comingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }, comingLabel: { fontSize: 8, letterSpacing: 1.5, color: '#646D4E', fontWeight: '700' }, comingTag: { fontSize: 9, color: '#737A62' }, comingTitle: { fontSize: 23, lineHeight: 32, fontWeight: '500', letterSpacing: -0.8, color: c.ink, marginTop: 18 }, comingDescription: { fontSize: 12, lineHeight: 21, color: '#717761', marginTop: 12 }, link: { minHeight: 44, justifyContent: 'center', alignItems: 'center', paddingVertical: 12, marginTop: 8 }, linkText: { fontSize: 11, color: c.muted }, resetBox: { marginTop: 20, borderWidth: 1, borderColor: c.line, padding: 14, borderRadius: 10 }, resetActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 20 }, notice: { marginHorizontal: 24, marginBottom: 10, padding: 14, flexDirection: 'row', gap: 12, borderRadius: 10, backgroundColor: '#F0E4D9' }, noticeText: { flex: 1, fontSize: 12, lineHeight: 19, color: '#78442E' }, noticeClose: { fontSize: 20, color: '#78442E' },
 });

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DEFAULT_GUIDANCE_CONFIG } from './domain/guidance';
+import type { GuidanceConfig } from './domain/guidance';
 import { reviewTextFor, type ReviewText } from './domain/phrases';
 import type { Recipe } from './domain/recipe';
 import { reviewShot, wholeFrame } from './domain/shot-review';
@@ -10,7 +10,7 @@ import { getPoseDetector, readPhoto } from './services/pose';
  * 찍은 사진을 읽어 레퍼런스와 무엇이 달랐는지 돌려준다. 비교 화면을 열었을 때만 읽는다(촬영 중에는 실시간 안내에 방해가 된다).
  * 읽는 중이면 'reading', 읽을 수 없으면 null(그때는 사진 두 장만 보여 준다).
  */
-export function useShotReview(uri: string | null, recipe: Recipe | null, checkPose: boolean): ReviewText | 'reading' | null {
+export function useShotReview(uri: string | null, recipe: Recipe | null, config: GuidanceConfig): ReviewText | 'reading' | null {
   const [read, setRead] = useState<{ uri: string; observation: Observation | null } | null>(null);
   useEffect(() => {
     if (!uri || read?.uri === uri || !getPoseDetector()) return;
@@ -24,5 +24,5 @@ export function useShotReview(uri: string | null, recipe: Recipe | null, checkPo
 
   if (!uri || !recipe || !getPoseDetector()) return null;
   if (read?.uri !== uri) return 'reading';
-  return read.observation ? reviewTextFor(reviewShot(recipe, read.observation, { ...DEFAULT_GUIDANCE_CONFIG, checkPose })) : null;
+  return read.observation ? reviewTextFor(reviewShot(recipe, read.observation, config), 2, recipe.source === 'curated') : null;
 }

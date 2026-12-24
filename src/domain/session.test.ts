@@ -62,7 +62,7 @@ test('removing down to one reference keeps camera available, removing last retur
 
 test('rejects malformed photos and can reset the full session', () => {
   assert.equal(mergeReferences([], [{ ...photo('bad'), width: 0 }]).length, 0);
-  const state = { stage: 'review' as const, references: [photo('a'), photo('b')], scene: photo('scene') };
+  const state = { mode: 'reference' as const, stage: 'review' as const, references: [photo('a'), photo('b')], scene: photo('scene') };
   assert.deepEqual(sessionReducer(state, { type: 'reset' }), initialSession);
 });
 
@@ -82,4 +82,24 @@ test('reference check sits between selection and camera', () => {
   state = sessionReducer(state, { type: 'back' });
   assert.equal(state.stage, 'check');
   assert.equal(sessionReducer(state, { type: 'back' }).stage, 'references');
+});
+
+test('recommend mode shoots without references and goes back to the start screen', () => {
+  let state = sessionReducer(initialSession, { type: 'open-recommend' });
+  assert.deepEqual([state.stage, state.mode], ['camera', 'recommend']);
+  state = sessionReducer(state, { type: 'captured', photo: photo('scene') });
+  assert.equal(state.scene?.id, 'scene');
+  state = sessionReducer(state, { type: 'open-review' });
+  assert.equal(state.stage, 'review');
+  state = sessionReducer(state, { type: 'retake' });
+  assert.equal(state.stage, 'camera');
+  assert.equal(sessionReducer(state, { type: 'back' }).stage, 'references');
+});
+
+test('opening the camera with references leaves recommend mode, and references are kept in both', () => {
+  let state = sessionReducer({ ...initialSession, references: [photo('a')] }, { type: 'open-recommend' });
+  assert.equal(state.references.length, 1);
+  state = sessionReducer(sessionReducer(state, { type: 'back' }), { type: 'open-camera' });
+  assert.deepEqual([state.stage, state.mode], ['camera', 'reference']);
+  assert.equal(sessionReducer(state, { type: 'back' }).stage, 'check');
 });
