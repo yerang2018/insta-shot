@@ -2,6 +2,12 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-25 03:24: stop talking sooner once a move is done (Claude, in the cloud)
+
+Simulated a photographer who does only what the app says (reacts 0.5 s late, keeps moving until the sentence changes), using the Apple Vision numbers of 예랑님's 28 usable captures as references, a slightly different body and pose, hand shake and joint noise. 99% already reached the green light, but people walked past the right spot because a finished "앞으로" stayed on screen for 350 ms after smoothing, and then heard "뒤로". New `releaseDelayMs: 150` in guidance-session.ts: starting a new instruction still needs 350 ms, but a finished move is withdrawn after 150 ms. Median time to green 9.8 s to 7.8 s, slowest tenth 18.9 s to 11.7 s; in the new unit test forward/back reversals fell from 21 of 40 runs to 2. The existing flicker tests still pass (100 ms did not).
+
+Measured joint noise on the 02:00 recordings (Mac tool) is 0.1 to 0.9% of torso length for clear joints; the simulation used about 3%, so it is harsher than those recordings. This is a simulation: real walking behaviour has not been checked on a phone.
+
 ## 2026-12-25 05:30: focus check gives up in the dark; saved references checked (Claude, on the Mac)
 
 The focus check blocks the green light last. In a dark evening scene the blur value may never pass even after tapping to focus. guidance-session.ts now stops blocking once "초점이 흐려요" has lasted 5 s with everything else right, until the composition changes again. Darkened and noised test photos (8 photos, 3 darkness levels) all stayed under the blur line (0.13 to 0.36 against 0.52), so this is a safety net, not something the simulation triggered. 214 tests pass.

@@ -26,6 +26,11 @@ export type SessionTiming = {
   smoothingMs: number;
   /** 새 안내가 이 시간만큼 계속 이어져야 화면의 안내를 바꾼다. */
   switchDelayMs: number;
+  /**
+   * 움직이라던 안내가 다 맞아 들어가면 이 시간만 확인하고 바로 거둔다. 시작은 천천히, 멈춤은 빠르게.
+   * 늦게 거두면 찍는 사람이 그사이 지나쳐 걸어가서 "앞으로"와 "뒤로"가 번갈아 나온다.
+   */
+  releaseDelayMs: number;
   /** "지금 찍어요"가 이 시간만큼 유지돼야 초록불을 켠다. */
   readyDelayMs: number;
   /** 사람을 잠깐 놓쳐도 이 시간 동안은 직전 안내를 그대로 둔다. */
@@ -59,6 +64,7 @@ const JOINT_BASES: ScaleBasis[] = ['segments', 'torso'];
 export const DEFAULT_SESSION_TIMING: SessionTiming = {
   smoothingMs: 250,
   switchDelayMs: 350,
+  releaseDelayMs: 150,
   readyDelayMs: 700,
   lostGraceMs: 600,
 };
@@ -85,6 +91,12 @@ export type GuidanceSession = {
   /** 카메라 한 장면이 들어올 때마다 부른다. nowMs는 그 장면의 시각(밀리초). */
   update(observation: Observation, nowMs: number): GuidanceOutput;
   reset(): void;
+};
+
+/** 움직임 안내가 고치는 방향. 움직임 안내가 아니면 null. */
+const MOVES: Partial<Record<InstructionId, 'distance' | 'side' | 'height'>> = {
+  'move-closer': 'distance', 'move-back': 'distance', 'pan-camera-left': 'side', 'pan-camera-right': 'side',
+  'tilt-camera-up': 'height', 'tilt-camera-down': 'height', 'feet-cut': 'height', 'head-cut': 'height',
 };
 
 type CropGoal = NonNullable<Extract<Measurement, { status: 'measured' }>['cropGoal']>;
@@ -283,7 +295,8 @@ export function createGuidanceSession(
         candidate = chosen.instruction;
         candidateSinceMs = nowMs;
       }
-      if (nowMs - candidateSinceMs >= timing.switchDelayMs) {
+      const doneMoving = MOVES[displayed.instruction] != null && MOVES[displayed.instruction] !== MOVES[chosen.instruction];
+      if (nowMs - candidateSinceMs >= (doneMoving ? timing.releaseDelayMs : timing.switchDelayMs)) {
         displayed = chosen;
         displayedSinceMs = nowMs;
         candidate = null;
