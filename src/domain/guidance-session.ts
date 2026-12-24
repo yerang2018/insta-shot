@@ -107,8 +107,11 @@ export function createGuidanceSession(
   let cropGoal: CropGoal | null = null;
   let lens: ReferenceLens | null = null;
   let lastOutput: GuidanceOutput | null = null;
+  /** 너무 가까워서 사람을 놓쳤는지. 얼굴과 어깨만 꽉 차면 눈이 사람을 못 찾는다. 그때는 "안 보여요" 대신 "뒤로"라고 한다. */
+  let lostTooClose = false;
 
   function reset() {
+    lostTooClose = false;
     smoothed = null;
     lastUpdateMs = null;
     lastSeenMs = null;
@@ -215,9 +218,11 @@ export function createGuidanceSession(
 
     if (raw.status === 'no-person') {
       const withinGrace = lastSeenMs != null && nowMs - lastSeenMs < timing.lostGraceMs;
-      if (withinGrace && lastOutput != null && lastOutput.instruction !== 'no-person') return lastOutput;
-      if (displayed?.instruction !== 'no-person') displayedSinceMs = nowMs;
-      displayed = { instruction: 'no-person', strength: 'small' };
+      if (withinGrace && lastOutput != null && lastOutput.instruction !== 'no-person' && lastOutput.instruction !== 'move-back') return lastOutput;
+      if (smoothed?.status === 'measured') lostTooClose = smoothed.scaleRatio > 1 + config.scaleTolerance;
+      const lost: Choice = lostTooClose ? { instruction: 'move-back', strength: 'large' } : { instruction: 'no-person', strength: 'small' };
+      if (displayed?.instruction !== lost.instruction) displayedSinceMs = nowMs;
+      displayed = lost;
       smoothed = null;
       candidate = null;
       focus = null;
@@ -225,7 +230,7 @@ export function createGuidanceSession(
       lastUpdateMs = nowMs;
       lastOutput = {
         ...displayed,
-        phrase: phraseFor('no-person'),
+        phrase: phraseFor(lost.instruction, lost.strength),
         poseFocus: null,
         ready: false,
         matchPercent: null,
@@ -235,6 +240,7 @@ export function createGuidanceSession(
     }
 
     lastSeenMs = nowMs;
+    lostTooClose = false;
     if (JOINT_BASES.includes(raw.scaleBasis)) lastJointSizeMs = nowMs;
     smoothed = smooth(raw, nowMs);
     lastUpdateMs = nowMs;

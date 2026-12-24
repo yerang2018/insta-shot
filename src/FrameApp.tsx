@@ -44,7 +44,8 @@ function FrameApp() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  /** 앨범에 저장한 촬영 사진. 찍을 때 바로 저장하고, 실패한 사진만 비교 화면에서 다시 저장한다. */
+  const [savedUris, setSavedUris] = useState<string[]>([]);
   const [confirmReset, setConfirmReset] = useState(false);
   const [analysis, setAnalysis] = useState<{ key: string; result: AnalysisResult } | null>(null);
   const lock = useRef(false);
@@ -83,17 +84,26 @@ function FrameApp() {
     finally { lock.current = false; setBusy(false); }
   }
 
-  async function savePhoto() {
-    if (!scene || saved || lock.current) return;
-    if (Platform.OS === 'web') { setNotice('앨범 저장은 휴대폰 앱에서 지원해요. Expo Go에서 실행해 주세요.'); return; }
-    lock.current = true; setBusy(true); setNotice('');
+  const saved = scene != null && savedUris.includes(scene.uri);
+
+  /** 앨범에 저장한다. 실패하면 사람에게 보여 줄 한 줄을 돌려준다. */
+  async function saveToAlbum(uri: string): Promise<string | null> {
+    if (Platform.OS === 'web') return '앨범 저장은 휴대폰 앱에서만 돼요.';
     try {
       const access = await MediaLibrary.requestPermissionsAsync(true, ['photo']);
-      if (!access.granted) { setNotice('저장 권한이 필요해요. 휴대폰 설정에서 사진 추가 권한을 허용해 주세요.'); return; }
-      await MediaLibrary.saveToLibraryAsync(scene.uri);
-      setSaved(true); setNotice('휴대폰 사진 앨범에 저장했어요.');
-    } catch { setNotice('사진을 저장하지 못했어요. 저장 권한과 여유 공간을 확인해 주세요.'); }
-    finally { lock.current = false; setBusy(false); }
+      if (!access.granted) return '앨범에 저장하지 못했어요. 설정에서 사진 추가를 허용해 주세요.';
+      await MediaLibrary.saveToLibraryAsync(uri);
+      setSavedUris((old) => [...old, uri]);
+      return null;
+    } catch { return '앨범에 저장하지 못했어요. 저장 공간을 확인해 주세요.'; }
+  }
+
+  async function savePhoto() {
+    if (!scene || saved || lock.current) return;
+    lock.current = true; setBusy(true); setNotice('');
+    const problem = await saveToAlbum(scene.uri);
+    setNotice(problem ?? '휴대폰 사진 앨범에 저장했어요.');
+    lock.current = false; setBusy(false);
   }
 
   function strip() {
@@ -116,7 +126,8 @@ function FrameApp() {
     <StatusBar style="light" />
     {visionProbe ? <SafeAreaView style={{ flex: 1 }}><VisionCameraProbe onClose={() => setVisionProbe(false)} /></SafeAreaView>
       : <CaptureScreen references={references} active={active} reading={readings[active.uri]} lastShot={scene} settings={cameraSettings} onSettings={(change) => setCameraSettings((old) => ({ ...old, ...change }))} onSelect={setActiveId}
-        onCaptured={(photo) => { setSaved(false); dispatch({ type: 'captured', photo }); }} onBack={() => dispatch({ type: 'back' })}
+        onCaptured={(photo) => { dispatch({ type: 'captured', photo }); return saveToAlbum(photo.uri); }}
+        onOpenShot={() => dispatch({ type: 'open-review' })} onBack={() => dispatch({ type: 'back' })}
         onOpenProbe={__DEV__ ? () => setVisionProbe(true) : undefined} />}
   </View>;
 
@@ -162,7 +173,7 @@ function FrameApp() {
           onResult={result => setAnalysis({ key: analysisKey, result })} />}
         {confirmReset ? <View style={s.resetBox}><Text style={s.caption}>선택한 사진과 저장하지 않은 촬영 사진을 비울까요?</Text><View style={s.resetActions}>
           <Pressable accessibilityRole="button" onPress={() => setConfirmReset(false)} style={s.link}><Text style={s.linkText}>취소</Text></Pressable>
-          <Pressable accessibilityRole="button" onPress={() => { dispatch({ type: 'reset' }); setSaved(false); }} style={s.link}><Text style={[s.linkText, { color: c.accent }]}>비우고 새로 시작</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => dispatch({ type: 'reset' })} style={s.link}><Text style={[s.linkText, { color: c.accent }]}>비우고 새로 시작</Text></Pressable>
         </View></View> : <Pressable accessibilityRole="button" disabled={busy} onPress={() => setConfirmReset(true)} style={s.link}><Text style={s.linkText}>새로운 촬영 시작하기</Text></Pressable>}
       </ScrollView>}
 
@@ -170,7 +181,7 @@ function FrameApp() {
       <View style={s.footer}>
         {stage === 'references' && <><Text style={s.footerHint}>{enough ? `${references.length}장의 레퍼런스가 준비됐어요` : `레퍼런스를 ${MIN_REFERENCES - references.length}장 더 선택해 주세요`}</Text><Button title="다음  →" onPress={() => dispatch({ type: 'open-check' })} disabled={!enough || busy} /></>}
         {stage === 'check' && <Button title="촬영하기  →" onPress={() => dispatch({ type: 'open-camera' })} />}
-        {stage === 'review' && <View style={s.footerRow}><View style={s.flex}><Button title="다시 찍기" secondary onPress={() => dispatch({ type: 'retake' })} disabled={busy} /></View><View style={s.flex}><Button title={saved ? '저장 완료' : '앨범에 저장'} onPress={savePhoto} disabled={saved} busy={busy} /></View></View>}
+        {stage === 'review' && <View style={s.footerRow}><View style={s.flex}><Button title="계속 찍기" secondary onPress={() => dispatch({ type: 'retake' })} disabled={busy} /></View><View style={s.flex}><Button title={saved ? '앨범에 저장됨' : '앨범에 저장'} onPress={savePhoto} disabled={saved} busy={busy} /></View></View>}
       </View>
     </View>
   </SafeAreaView>;

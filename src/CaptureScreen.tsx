@@ -6,7 +6,7 @@ import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Camera, type CameraRef, CommonResolutions, useCameraDevice, useCameraPermission, useFrameOutput, usePhotoOutput, type Frame } from 'react-native-vision-camera';
 import { scheduleOnRN } from 'react-native-worklets';
-import { SCALE_BASIS_NAMES } from './domain/guidance';
+import { DEFAULT_GUIDANCE_CONFIG, SCALE_BASIS_NAMES } from './domain/guidance';
 import { createGuidanceSession, type GuidanceOutput } from './domain/guidance-session';
 import { MAX_SHOWN_ZOOM, activeLensIndex, lensPresets, nextDragZoom, nextPinchZoom, shownZoomLabel } from './domain/lens';
 import { observationFromValues } from './domain/observation-values';
@@ -30,11 +30,13 @@ const VIDEO_NOTICE = '영상은 아직 준비 중이에요.';
 export type CameraSettings = {
   flash: (typeof FLASH_MODES)[number]; timer: (typeof TIMERS)[number];
   grid: boolean; level: boolean; guideOn: boolean; overlay: boolean; debugOn: boolean;
+  /** 포즈도 맞춰야 초록불(예랑님 결정, 기본). 끄면 구도만 본다. 현장 시험용 스위치. */
+  poseOn: boolean;
   /** 뒤 카메라에서 고른 배율. 고른 적이 없으면 null(1배). */
   zoom: number | null;
 };
 export const DEFAULT_CAMERA_SETTINGS: CameraSettings = {
-  flash: 'off', timer: 0, grid: true, level: false, guideOn: true, overlay: false, debugOn: false, zoom: null,
+  flash: 'off', timer: 0, grid: true, level: false, guideOn: true, overlay: false, debugOn: false, poseOn: true, zoom: null,
 };
 
 type Shown = Pick<GuidanceOutput, 'phrase' | 'ready'>;
@@ -48,10 +50,11 @@ function Icon({ name, fallback, size = 22, color = '#FFF' }: { name: IconName; f
  * 촬영 화면. 배치는 아이폰 기본 카메라를 따르고(DESIGN.md 4번), 그 위에 레퍼런스 안내를 얹는다.
  * 분석은 전부 폰 안에서 하고, 셔터는 사람이 누른다.
  */
-export default function CaptureScreen({ references, active, reading, lastShot, settings, onSettings, onSelect, onCaptured, onBack, onOpenProbe }: {
+export default function CaptureScreen({ references, active, reading, lastShot, settings, onSettings, onSelect, onCaptured, onOpenShot, onBack, onOpenProbe }: {
   references: Photo[]; active: Photo; reading: ReferenceReading | undefined; lastShot: Photo | null;
   settings: CameraSettings; onSettings: (change: Partial<CameraSettings>) => void;
-  onSelect: (id: string) => void; onCaptured: (photo: Photo) => void; onBack: () => void; onOpenProbe?: () => void;
+  /** 찍은 사진을 넘긴다. 앨범 저장이 실패하면 한 줄 안내를 돌려준다. */
+  onSelect: (id: string) => void; onCaptured: (photo: Photo) => Promise<string | null>; onOpenShot: () => void; onBack: () => void; onOpenProbe?: () => void;
 }) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -61,7 +64,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
   const lenses = useMemo(() => device
     ? lensPresets(device.physicalDevices.some((lens) => lens.type === 'ultra-wide-angle'), device.minZoom, device.zoomLensSwitchFactors)
     : [], [device]);
-  const { flash, timer, grid, level, guideOn, overlay, debugOn } = settings;
+  const { flash, timer, grid, level, guideOn, overlay, debugOn, poseOn } = settings;
   /** 화면에 "1"이라고 쓰는 배율의 카메라 값. 초광각이 있는 폰은 1이 아니다. */
   const oneX = lenses.find((lens) => lens.label === '1')?.zoom ?? device?.minZoom ?? 1;
   const activeZoom = (facing === 'back' ? settings.zoom : null) ?? oneX;
@@ -133,7 +136,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
 
   // --- 실시간 안내 ---
   const detector = useMemo(() => getPoseDetector(), []);
-  const session = useMemo(() => recipe ? createGuidanceSession(recipe) : null, [recipe]);
+  const session = useMemo(() => recipe ? createGuidanceSession(recipe, { ...DEFAULT_GUIDANCE_CONFIG, checkPose: poseOn }) : null, [recipe, poseOn]);
   const gravity = useRef({ x: 0, y: -1, z: 0 });
   /** 지금 들어오는 장면의 비율. 장면이 안 들어오면 null이고, 그때는 센서만으로 폰 방향을 정한다. */
   const lastAspect = useRef<number | null>(null);
@@ -246,7 +249,9 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
       });
       const sideways = file.orientation === 'left' || file.orientation === 'right';
       const uri = file.filePath.startsWith('file://') ? file.filePath : `file://${file.filePath}`;
-      onCaptured({ id: `scene-${Date.now()}`, uri, width: sideways ? file.height : file.width, height: sideways ? file.width : file.height });
+      // 저장은 기다리지 않고 바로 다음 장을 찍을 수 있게 한다. 실패만 한 줄로 알린다.
+      void onCaptured({ id: `scene-${Date.now()}`, uri, width: sideways ? file.height : file.width, height: sideways ? file.width : file.height })
+        .then((problem) => { if (problem) setNotice(problem); });
     } catch { setNotice('촬영하지 못했어요. 잠시 뒤 다시 눌러 주세요.'); }
     finally { lock.current = false; setBusy(false); }
   }
@@ -349,7 +354,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
         </Pressable>
       </View>
       <View style={[s.row, { top: width * 0.346 - round / 2, height: round }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="방금 찍은 사진 보기" accessibilityState={{ disabled: !lastShot }} disabled={!lastShot} onPress={onBack} style={({ pressed }) => [s.round, unit.round, pressed && s.pressed]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="방금 찍은 사진 보기" accessibilityState={{ disabled: !lastShot }} disabled={!lastShot} onPress={onOpenShot} style={({ pressed }) => [s.round, unit.round, pressed && s.pressed]}>
           {lastShot && <Image source={{ uri: lastShot.uri }} style={[unit.round, iconTurn]} resizeMode="cover" />}
         </Pressable>
         <View style={[s.modes, { height: round, borderRadius: round / 2, width: width * 0.397 }]}>
@@ -370,6 +375,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
         <Tile icon="grid" fallback="#" label="격자" on={grid} onPress={() => onSettings({ grid: !grid })} />
         <Tile icon="level" fallback="—" label="수평" on={level} onPress={() => onSettings({ level: !level })} />
         <Tile icon="text.bubble" fallback="말" label="실시간 안내" on={guideOn} onPress={() => onSettings({ guideOn: !guideOn })} />
+        <Tile icon="figure.stand" fallback="人" label="포즈 안내" on={poseOn} onPress={() => onSettings({ poseOn: !poseOn })} />
         <Tile icon="square.on.square" fallback="▣" label="겹쳐보기" on={overlay} onPress={() => onSettings({ overlay: !overlay })} />
         {__DEV__ && <Tile icon="number" fallback="1" label="숫자 보기" on={debugOn} onPress={() => onSettings({ debugOn: !debugOn })} />}
         {__DEV__ && onOpenProbe && <Tile icon="figure.stand" fallback="人" label="포즈 테스트" on={false} onPress={() => { setPanel(false); onOpenProbe(); }} />}

@@ -4,6 +4,7 @@ import { createGuidanceSession, type GuidanceOutput, type GuidanceSession } from
 import type { Observation } from './observation.ts';
 import type { NormalizedBox } from './pose-comparison.ts';
 import { buildRecipe } from './recipe.ts';
+import { DEFAULT_GUIDANCE_CONFIG } from './guidance.ts';
 import { ARMS_UP, fakeObservation, STANDING } from './test-observations.ts';
 
 const REF_BOX: NormalizedBox = { x: 0.3, y: 0.1, width: 0.4, height: 0.8 };
@@ -161,6 +162,27 @@ test('시각이 뒤로 가도 멈추지 않는다', () => {
 
 const LEFT_ARM_UP = { ...STANDING, leftElbow: ARMS_UP.leftElbow, leftWrist: ARMS_UP.leftWrist };
 const RIGHT_ARM_UP = { ...STANDING, rightElbow: ARMS_UP.rightElbow, rightWrist: ARMS_UP.rightWrist };
+
+test('너무 가까이 와서 사람을 놓치면 "안 보여요" 대신 뒤로 가라고 한다', () => {
+  const session = createGuidanceSession(recipe);
+  feed(session, fakeObservation({ box: scaledBox(1.4) }), 0, 1000);
+  const lost = { ...fakeObservation({ box: REF_BOX }), person: null, landmarks: {} } as Observation;
+  const output = feed(session, lost, 1100, 3000).at(-1)!;
+  assert.equal(output.instruction, 'move-back');
+  assert.equal(output.ready, false);
+  // 멀리서 놓친 것은 그대로 "안 보여요"다.
+  const far = createGuidanceSession(recipe);
+  feed(far, fakeObservation({ box: scaledBox(0.8) }), 0, 1000);
+  assert.equal(feed(far, lost, 1100, 3000).at(-1)!.instruction, 'no-person');
+});
+
+test('포즈 안내를 끄면 포즈가 달라도 구도만 맞으면 초록불이 켜진다', () => {
+  const session = createGuidanceSession(recipe, { ...DEFAULT_GUIDANCE_CONFIG, checkPose: false });
+  const output = feed(session, fakeObservation({ box: REF_BOX, pose: LEFT_ARM_UP }), 0, 1000).at(-1)!;
+  assert.equal(output.instruction, 'hold');
+  assert.equal(output.poseFocus, null);
+  assert.equal(output.ready, true);
+});
 
 test('포즈 안내는 어느 쪽 어느 부위인지까지 말하고, 그 부위를 함께 내놓는다', () => {
   const session = createGuidanceSession(recipe);

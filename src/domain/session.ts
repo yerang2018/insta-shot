@@ -29,6 +29,7 @@ export type Action =
   | { type: 'open-check' }
   | { type: 'open-camera' }
   | { type: 'captured'; photo: Photo }
+  | { type: 'open-review' }
   | { type: 'back' }
   | { type: 'retake' }
   | { type: 'reset' };
@@ -66,8 +67,11 @@ export function sessionReducer(state: Session, action: Action): Session {
       return state.references.length >= MIN_REFERENCES ? { ...state, stage: 'camera' } : state;
     case 'captured':
       return state.stage === 'camera' && state.references.length >= MIN_REFERENCES
-        ? { ...state, scene: action.photo, stage: 'review' }
+        // 기본 카메라처럼 찍은 뒤에도 촬영 화면에 머문다. 비교 화면은 왼쪽 아래 사진을 눌러 연다.
+        ? { ...state, scene: action.photo }
         : state;
+    case 'open-review':
+      return state.stage === 'camera' && state.scene ? { ...state, stage: 'review' } : state;
     case 'retake':
       // Keep the previous shot until the replacement is successfully captured.
       return state.scene && state.references.length >= MIN_REFERENCES
@@ -76,9 +80,7 @@ export function sessionReducer(state: Session, action: Action): Session {
     case 'back':
       return {
         ...state,
-        stage: state.stage === 'camera'
-          ? state.scene ? 'review' : 'check'
-          : 'references',
+        stage: state.stage === 'camera' ? 'check' : state.stage === 'review' ? 'camera' : 'references',
       };
     case 'reset':
       return { references: [], scene: null, stage: 'references' };

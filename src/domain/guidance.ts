@@ -31,6 +31,8 @@ export type GuidanceConfig = {
   offsetToleranceY: number;
   /** 좌우 기울기 허용 오차(도). */
   rollToleranceDegrees: number;
+  /** false면 포즈는 보지 않는다(안내도 안 하고 초록불도 막지 않는다). 기본은 true. 현장 시험용 스위치. */
+  checkPose: boolean;
   /** 포즈 점수가 이보다 낮으면 포즈 안내를 한다(0~100). */
   minPoseScore: number;
   /** 포즈 안내를 끄려면 합격선보다 이만큼 더 높아야 한다. */
@@ -59,6 +61,7 @@ export const DEFAULT_GUIDANCE_CONFIG: GuidanceConfig = {
   offsetToleranceX: 0.06,
   offsetToleranceY: 0.06,
   rollToleranceDegrees: 3,
+  checkPose: true,
   minPoseScore: 75,
   poseReleaseMargin: 5,
   maxLimbDegrees: 25,
@@ -134,6 +137,8 @@ const RULERS: [PoseJoint, PoseJoint][] = [
 const WIDTH_RULERS: [PoseJoint, PoseJoint][] = [['leftShoulder', 'rightShoulder'], ['leftHip', 'rightHip']];
 /** 자가 이보다 적으면 팔 하나만 굽혀도 크기가 틀어져서 쓰지 않는다. */
 const MIN_RULERS = 5;
+/** 가슴 위 사진에서 몸통 대신 쓰는 자: 코에서 양 어깨까지. 앉거나 가까이 서면 사람 틀이 팔다리나 의자까지 잡아서 틀보다 낫다. */
+const HEAD_RULERS: [PoseJoint, PoseJoint][] = [['nose', 'leftShoulder'], ['nose', 'rightShoulder']];
 /** 레퍼런스에서 이보다 짧게 보이는 부위는 자로 쓰지 않는다(사진 높이의 2%). */
 const MIN_RULER_LENGTH = 0.02;
 const TORSO_JOINTS = ['leftShoulder', 'rightShoulder', 'leftHip', 'rightHip'] as const;
@@ -173,6 +178,11 @@ function sizeDifference(recipe: Recipe, view: ProjectedObservation, person: Norm
   if (all.length >= MIN_RULERS) return { ratio: median(all), basis: 'segments' };
   const torso = lengthRatios(recipe.landmarks, live, RULERS.slice(0, 2), recipe.aspect, confidence);
   if (torso.length > 0) return { ratio: average(torso), basis: 'torso' };
+  if (recipe.crop === 'chest-up') {
+    // 상반신 사진은 사람 틀이 자주 틀린다(아래로 치우치면 틀이 반으로 줄기도 했다). 어깨와 코가 보이면 그걸로 잰다.
+    const upper = lengthRatios(recipe.landmarks, live, [...WIDTH_RULERS.slice(0, 1), ...HEAD_RULERS], recipe.aspect, confidence);
+    if (upper.length >= 2) return { ratio: median(upper), basis: 'few' };
+  }
 
   // 화면에 잘린 틀은 가까이 가도 더 커지지 않아서 자가 될 수 없다.
   // 지금 화면 쪽은 비교 틀이 아니라 카메라 장면 가장자리에서 잘렸는지를 본다. 카메라는 비교 틀보다 넓게 보기 때문에,
@@ -344,7 +354,7 @@ export function poseIsOff(
   config: GuidanceConfig = DEFAULT_GUIDANCE_CONFIG,
   active = false,
 ): boolean {
-  if (measurement.poseScore == null) return false;
+  if (!config.checkPose || measurement.poseScore == null) return false;
   const limit = config.maxLimbDegrees - (active ? config.limbReleaseMargin : 0);
   return measurement.poseScore < config.minPoseScore + (active ? config.poseReleaseMargin : 0)
     || measurement.poseLimbs.some((item) => item.differenceDegrees > limit);

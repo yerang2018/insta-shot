@@ -2,6 +2,17 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-25 01:00: getting ready for the first outdoor test (Claude, on the Mac)
+
+예랑님 will photograph a person in Yeouido on 12/25. Changed tonight:
+- After the shutter the app saves to the album at once and stays on the camera, like the stock camera. The bottom-left thumbnail opens the side-by-side screen; "계속 찍기" goes back. A failed save shows one line on the camera and can be retried on the side-by-side screen. The add-photo permission text is in the built Info.plist (checked).
+- A "포즈 안내" tile in the six-dot sheet. On by default (예랑님's choice that the pose must match stays). Off: no pose sentences and the pose does not block the green light. Added by Claude for winter coats; 예랑님 still has to confirm it.
+- Upper body (chest-up references): size is now measured from the nose-to-shoulder distances and shoulder width before the person box. The box shrank to a third when the person sat low in the frame, so "카메라를 아래로" came out as "훨씬 가까이 가요". When the person comes so close that Vision loses them, the app now says "훨씬 뒤로 가요" instead of "사람이 화면에 안 보여요".
+- Checked on the Mac: typecheck, 197 tests, and the test-page sets read by Apple Vision: 52 of 54 as expected (a different arm in one pose picture counts as right). Still wrong: upper-body "far" says "가슴 위만 나오게 앞으로 가요" (arguably right), and the upper-body "near" picture alone finds no person at all (the new rule only helps when the person was seen close first).
+- Not checked: none of this on the phone. No photo was taken (night, shutter sound). Saving, the thumbnail and the pose tile need a check in daylight.
+- Rollback: the version installed before tonight was built from e93a74a.
+- The build copy now lives in `~/Developer/insta-shot-build` (the old scratch copy was wiped by a restart). When copying, exclude only the top-level `/ios`, or the pose module's own `ios` folders are skipped too.
+
 ## 2026-12-20 night: can one photo tell the phone height? (experiment, nothing in the app)
 
 - Tool: Apple Vision `VNDetectHumanBodyPose3DRequest`, camera position and direction relative to the body. Run on the Mac only.

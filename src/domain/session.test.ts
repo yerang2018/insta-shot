@@ -26,23 +26,27 @@ test('one reference supports capture, retake, and cancellation', () => {
   state = sessionReducer(state, { type: 'open-camera' });
   assert.equal(state.stage, 'camera');
   state = sessionReducer(state, { type: 'captured', photo: photo('scene') });
-  assert.equal(state.stage, 'review');
+  // 찍어도 촬영 화면에 그대로 있다.
+  assert.equal(state.stage, 'camera');
   assert.equal(state.scene?.id, 'scene');
+  state = sessionReducer(state, { type: 'open-review' });
+  assert.equal(state.stage, 'review');
+  state = sessionReducer(state, { type: 'back' });
+  assert.equal(state.stage, 'camera');
+  state = sessionReducer(state, { type: 'open-review' });
   state = sessionReducer(state, { type: 'retake' });
   assert.equal(state.stage, 'camera');
-  state = sessionReducer(state, { type: 'back' });
-  assert.equal(state.stage, 'review');
   assert.equal(state.scene?.id, 'scene');
   assert.equal(state.references.length, 1);
 });
 
-test('retake cancellation keeps the prior shot and references', () => {
+test('the review needs a shot, and leaving the camera keeps the last shot', () => {
   let state = sessionReducer(initialSession, { type: 'add', photos: [photo('a'), photo('b')] });
   state = sessionReducer(state, { type: 'open-camera' });
+  assert.equal(sessionReducer(state, { type: 'open-review' }).stage, 'camera');
   state = sessionReducer(state, { type: 'captured', photo: photo('scene') });
-  state = sessionReducer(state, { type: 'retake' });
   state = sessionReducer(state, { type: 'back' });
-  assert.equal(state.stage, 'review');
+  assert.equal(state.stage, 'check');
   assert.equal(state.scene?.id, 'scene');
   assert.equal(state.references.length, 2);
 });
