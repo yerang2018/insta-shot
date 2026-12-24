@@ -2,6 +2,10 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-25 03:43: composition table from Apple Vision only (Claude, in the cloud)
+
+The 8 sitting photos that had been read with MediaPipe were replaced with Apple Vision readings from the Mac; the table was regenerated (34 photos). Only the sitting framing and the side shift moved, by up to 0.02 of the photo height. Simulation after the change (24 runs per photo): reference 861/864 green, recommendation 851/864. Leaving each photo out of its own table, 18 of 34 influencer photos are already good and 1 of 22 ordinary portraits. A person on a chair facing the camera reads as standing (7060, 7062), so the automatic pick treats them as standing; choosing "앉은 모습" by hand works.
+
 ## 2026-12-25 03:40: winter coats in the recommendation mode (Claude, in the cloud)
 
 Simulated people whose hips, knees and elbows are hidden by a long coat (outline 15% wider). The reference mode held up (215 of 216 green). The recommendation mode compared the coat's outline with the average outline in the table, so some greens were far too close. For table-made recipes guidance.ts now uses shoulder width or head-to-shoulder height, whichever is larger (turning narrows the shoulders, bowing the head shortens the neck), before falling back to the outline. Coat runs: green 206 to 213 of 216, wrong size at green 42 to 28. Normal clothes: wrong size 54 to 38 of 864. Recipes from a reference photo are measured exactly as before. Also simulated: back view, one side hidden, outline only, and holding the phone sideways (99% green in both modes). 230 tests pass; the new test fails without the change. Simulation only, no real coat.
