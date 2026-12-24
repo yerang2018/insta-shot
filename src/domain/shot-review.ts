@@ -84,6 +84,26 @@ export function reviewShot(
   };
 }
 
+/**
+ * 눈은 단색 띠가 있는 사진을 띠를 빼고 읽는다(레퍼런스 화면 캡처용). 찍은 사진에서는 새까만 밤하늘이나 흰 벽도 띠로 보일 수 있는데,
+ * 찍은 사진은 전체가 구도이므로 사진 전체를 기준으로 한 좌표로 되돌린다.
+ */
+export function wholeFrame(observation: Observation): Observation {
+  const { content, ...rest } = observation;
+  if (!content) return observation;
+  const landmarks: Observation['landmarks'] = {};
+  for (const [joint, point] of Object.entries(observation.landmarks)) {
+    landmarks[joint as keyof typeof landmarks] = { ...point, x: content.x + point.x * content.width, y: content.y + point.y * content.height };
+  }
+  const { person } = observation;
+  return {
+    ...rest,
+    frameAspect: observation.frameAspect * content.height / content.width,
+    person: person && { x: content.x + person.x * content.width, y: content.y + person.y * content.height, width: person.width * content.width, height: person.height * content.height },
+    landmarks,
+  };
+}
+
 export type RankedShot = { index: number; review: ShotReview };
 
 /**

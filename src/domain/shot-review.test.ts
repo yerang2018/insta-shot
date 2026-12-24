@@ -5,7 +5,7 @@ import { parseObservation } from './answer-sheet.ts';
 import type { NormalizedBox } from './pose-comparison.ts';
 import { reviewTextFor, REVIEW_HEADLINES } from './phrases.ts';
 import { buildRecipe, type Recipe } from './recipe.ts';
-import { rankShots, reviewShot } from './shot-review.ts';
+import { rankShots, reviewShot, wholeFrame } from './shot-review.ts';
 import { ARMS_UP, fakeObservation } from './test-observations.ts';
 
 const REF_BOX: NormalizedBox = { x: 0.3, y: 0.1, width: 0.4, height: 0.8 };
@@ -81,4 +81,25 @@ test('real photos: the best-ranked shot of each case is one labelled as a look-a
   assert.equal(bestIsAlike, raw.cases.length);
   // 사진마다 "비슷"이 4장이다. 위에서 4장을 뽑으면 거의 다 그 4장이어야 한다.
   assert.ok(alikeInTopFour / (raw.cases.length * 4) >= 0.95, `${alikeInTopFour}/${raw.cases.length * 4}`);
+});
+
+test('눈이 밤하늘을 띠로 보고 빼고 읽었어도 사진 전체를 기준으로 평가한다', () => {
+  const whole = fakeObservation({ box: REF_BOX });
+  // 위 20%를 뺀 나머지를 읽은 값을 만든다.
+  const content = { x: 0, y: 0.2, width: 1, height: 0.8 };
+  const trimmed = {
+    ...whole,
+    frameAspect: whole.frameAspect / 0.8,
+    person: { ...REF_BOX, y: (REF_BOX.y - 0.2) / 0.8, height: REF_BOX.height / 0.8 },
+    landmarks: Object.fromEntries(Object.entries(whole.landmarks).map(([joint, point]) => [joint, { ...point, y: (point.y - 0.2) / 0.8 }])),
+    content,
+  };
+  const restored = wholeFrame(trimmed);
+  assert.equal(restored.content, undefined);
+  assert.ok(Math.abs(restored.frameAspect - whole.frameAspect) < 1e-9);
+  assert.ok(Math.abs(restored.person!.y - REF_BOX.y) < 1e-9 && Math.abs(restored.person!.height - REF_BOX.height) < 1e-9);
+  const review = reviewShot(recipe, restored);
+  assert.ok(review.status === 'reviewed' && review.level === 'match');
+  // 띠를 빼지 않은 사진은 그대로 둔다.
+  assert.equal(wholeFrame(whole), whole);
 });
