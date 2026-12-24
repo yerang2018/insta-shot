@@ -33,6 +33,8 @@ export type GuidanceConfig = {
   rollToleranceDegrees: number;
   /** false면 포즈는 보지 않는다(안내도 안 하고 초록불도 막지 않는다). 기본은 true. 현장 시험용 스위치. */
   checkPose: boolean;
+  /** false면 앉았는지 섰는지가 달라도 말하지 않는다. 추천 구도처럼 따라 할 자세가 없을 때 쓴다. */
+  checkPosture: boolean;
   /** 포즈 점수가 이보다 낮으면 포즈 안내를 한다(0~100). */
   minPoseScore: number;
   /** 포즈 안내를 끄려면 합격선보다 이만큼 더 높아야 한다. */
@@ -62,6 +64,7 @@ export const DEFAULT_GUIDANCE_CONFIG: GuidanceConfig = {
   offsetToleranceY: 0.06,
   rollToleranceDegrees: 3,
   checkPose: true,
+  checkPosture: true,
   minPoseScore: 75,
   poseReleaseMargin: 5,
   maxLimbDegrees: 25,
@@ -180,8 +183,9 @@ function sizeDifference(recipe: Recipe, view: ProjectedObservation, person: Norm
   if (all.length >= MIN_RULERS) return { ratio: median(all), basis: 'segments' };
   const torso = lengthRatios(recipe.landmarks, live, RULERS.slice(0, 2), recipe.aspect, confidence);
   if (torso.length > 0) return { ratio: average(torso), basis: 'torso' };
-  if (recipe.crop === 'chest-up') {
-    // 상반신 사진은 사람 틀이 자주 틀린다(아래로 치우치면 틀이 반으로 줄기도 했다). 어깨와 코가 보이면 그걸로 잰다.
+  if (recipe.crop === 'chest-up' || view.clippedVertically) {
+    // 상반신 사진은 사람 틀이 자주 틀린다(아래로 치우치면 틀이 반으로 줄기도 했다). 너무 가까워 골반이 화면 밖에 있을 때도
+    // 잘린 틀은 자가 못 된다. 어깨와 코가 보이면 그걸로 잰다.
     const upper = lengthRatios(recipe.landmarks, live, [...WIDTH_RULERS.slice(0, 1), ...HEAD_RULERS], recipe.aspect, confidence);
     if (upper.length >= 2) return { ratio: median(upper), basis: 'few' };
   }
@@ -325,7 +329,7 @@ export function measure(
   const poseLimbs = limbs.status === 'compared' ? limbs.limbs : [];
   const wanted = postureOf(recipe.landmarks, recipe.aspect);
   const shown = postureOf(live.landmarks, recipe.aspect);
-  const postureGoal = wanted && shown && wanted !== shown ? (wanted === 'sitting' ? 'sit' : 'stand') : null;
+  const postureGoal = config.checkPosture && wanted && shown && wanted !== shown ? (wanted === 'sitting' ? 'sit' : 'stand') : null;
 
   return {
     status: 'measured',
@@ -405,6 +409,13 @@ export function chooseInstruction(
   }
 
   const vertical = measurement.verticalOffset;
+  const feetCut = measurement.footRoom != null && measurement.footRoom < (active === 'feet-cut' ? CLEAR_ROOM : CUT_ROOM);
+  const headCut = measurement.headRoom != null && measurement.headRoom < (active === 'head-cut' ? CLEAR_ROOM : CUT_ROOM);
+  // 카메라를 올리면 발이, 내리면 머리가 잘리게 되는 만큼 여백이 없으면, 뒤로 가야 둘 다 풀린다.
+  // 이걸 안 보면 "카메라를 위로"와 "발이 잘려요"가 번갈아 나온다(레퍼런스보다 다리가 길게 나온 사람).
+  const shift = Math.abs(vertical) - config.offsetToleranceY * config.releaseFactor;
+  const room = vertical < 0 ? measurement.footRoom : measurement.headRoom;
+  if (Math.abs(vertical) > config.offsetToleranceY && room != null && room - shift < CUT_ROOM) return { instruction: 'move-back', strength: 'small' };
   if (vertical > limit(config.offsetToleranceY, 'tilt-camera-down')) {
     return pick('tilt-camera-down', vertical, config.offsetToleranceY);
   }
@@ -413,13 +424,11 @@ export function chooseInstruction(
   }
 
   // 자리와 크기가 합격선 안이어도 발이나 머리가 살짝 잘릴 수 있다.
-  const feetCut = measurement.footRoom != null && measurement.footRoom < (active === 'feet-cut' ? CLEAR_ROOM : CUT_ROOM);
-  const headCut = measurement.headRoom != null && measurement.headRoom < (active === 'head-cut' ? CLEAR_ROOM : CUT_ROOM);
   if (feetCut || headCut) {
     // 카메라만 움직여서는 반대쪽이 잘리거나 자리가 어긋나면, 뒤로 가야 다 들어온다.
     const need = CLEAR_ROOM - (feetCut ? measurement.footRoom! : measurement.headRoom!);
-    const room = config.offsetToleranceY + (feetCut ? vertical : -vertical);
-    if ((feetCut && headCut) || need > room) return { instruction: 'move-back', strength: 'small' };
+    const slack = config.offsetToleranceY + (feetCut ? vertical : -vertical);
+    if ((feetCut && headCut) || need > slack) return { instruction: 'move-back', strength: 'small' };
     return { instruction: feetCut ? 'feet-cut' : 'head-cut', strength: 'small' };
   }
 

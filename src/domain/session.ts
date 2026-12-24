@@ -1,3 +1,4 @@
+import type { CompositionPick } from './compositions.ts';
 import type { NormalizedBox } from './pose-comparison.ts';
 
 export const MIN_REFERENCES = 1;
@@ -18,17 +19,22 @@ export type Photo = {
   manual?: boolean;
   /** 앞 카메라로 찍은 사진. 좌우가 뒤집혀 있어 아직 레퍼런스와 비교하지 않는다. */
   selfie?: boolean;
+  /** 추천 구도를 따라 찍은 사진이면 그때의 구도. 찍은 뒤 평가할 때 쓴다. */
+  composition?: CompositionPick;
 };
 
 export type Stage = 'references' | 'check' | 'camera' | 'review';
 export type Session = {
   references: Photo[];
+  /** reference 레퍼런스를 따라 찍기, recommend 레퍼런스 없이 추천 구도로 찍기. */
+  mode: 'reference' | 'recommend';
   scene: Photo | null;
   stage: Stage;
 };
 
 export const initialSession: Session = {
   references: [],
+  mode: 'reference',
   scene: null,
   stage: 'references',
 };
@@ -40,6 +46,8 @@ export type Action =
   | { type: 'replace'; id: string; photo: Photo }
   | { type: 'open-check' }
   | { type: 'open-camera' }
+  /** 레퍼런스 없이 추천 구도로 찍는다. 고른 레퍼런스가 있어도 그대로 남아 있다. */
+  | { type: 'open-recommend' }
   | { type: 'captured'; photo: Photo }
   | { type: 'open-review' }
   | { type: 'back' }
@@ -61,6 +69,8 @@ export function mergeReferences(existing: Photo[], added: Photo[]): Photo[] {
   return result;
 }
 
+const canShoot = (state: Session) => state.mode === 'recommend' || state.references.length >= MIN_REFERENCES;
+
 export function sessionReducer(state: Session, action: Action): Session {
   switch (action.type) {
     case 'add':
@@ -78,9 +88,11 @@ export function sessionReducer(state: Session, action: Action): Session {
     case 'open-check':
       return state.references.length >= MIN_REFERENCES ? { ...state, stage: 'check' } : state;
     case 'open-camera':
-      return state.references.length >= MIN_REFERENCES ? { ...state, stage: 'camera' } : state;
+      return state.references.length >= MIN_REFERENCES ? { ...state, mode: 'reference', stage: 'camera' } : state;
+    case 'open-recommend':
+      return { ...state, mode: 'recommend', stage: 'camera' };
     case 'captured':
-      return state.stage === 'camera' && state.references.length >= MIN_REFERENCES
+      return state.stage === 'camera' && canShoot(state)
         // 기본 카메라처럼 찍은 뒤에도 촬영 화면에 머문다. 비교 화면은 왼쪽 아래 사진을 눌러 연다.
         ? { ...state, scene: action.photo }
         : state;
@@ -88,15 +100,15 @@ export function sessionReducer(state: Session, action: Action): Session {
       return state.stage === 'camera' && state.scene ? { ...state, stage: 'review' } : state;
     case 'retake':
       // Keep the previous shot until the replacement is successfully captured.
-      return state.scene && state.references.length >= MIN_REFERENCES
+      return state.scene && canShoot(state)
         ? { ...state, stage: 'camera' }
         : state;
     case 'back':
       return {
         ...state,
-        stage: state.stage === 'camera' ? 'check' : state.stage === 'review' ? 'camera' : 'references',
+        stage: state.stage === 'camera' ? (state.mode === 'recommend' ? 'references' : 'check') : state.stage === 'review' ? 'camera' : 'references',
       };
     case 'reset':
-      return { references: [], scene: null, stage: 'references' };
+      return initialSession;
   }
 }

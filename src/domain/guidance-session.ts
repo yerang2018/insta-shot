@@ -314,10 +314,12 @@ export function createGuidanceSession(
 
     lastOutput = {
       ...displayed,
-      phrase: phraseForGuidance(displayed.instruction, displayed.instruction === 'adjust-pose' ? focusStrength : displayed.strength, { poseFocus: focus, cropGoal, lens }),
+      phrase: phraseForGuidance(displayed.instruction, displayed.instruction === 'adjust-pose' ? focusStrength : displayed.strength, { poseFocus: focus, cropGoal, lens, recommended: recipe.source === 'curated' }),
       poseFocus: focus,
       // 거리를 잴 자가 하나도 없으면 맞았는지 알 수 없으니 초록불을 켜지 않는다.
-      ready: displayed.instruction === 'hold' && smoothed.scaleBasis !== 'unknown' && nowMs - displayedSinceMs >= timing.readyDelayMs,
+      // 다른 안내로 바뀌려는 참이면 새로 켜지 않는다. 이미 켜진 초록불은 안내가 정말 바뀔 때까지 둔다.
+      ready: displayed.instruction === 'hold' && smoothed.scaleBasis !== 'unknown' && nowMs - displayedSinceMs >= timing.readyDelayMs
+        && (candidate == null || lastOutput?.ready === true),
       matchPercent: matchPercent(smoothed, config),
       measurement: smoothed,
     };
