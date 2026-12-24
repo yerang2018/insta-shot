@@ -268,3 +268,13 @@ test('무릎이 안 보이면 앉았는지 모른다고 한다', () => {
   const { leftKnee: _l, rightKnee: _r, ...upper } = standing.landmarks;
   assert.equal(postureOf(upper, 0.75), null);
 });
+
+test('두 다리의 판정이 다르거나 앉았다는 무릎이 흐리면 모른다고 한다', () => {
+  const landmarks = { ...standing.landmarks };
+  landmarks.leftKnee = { ...landmarks.leftKnee!, y: landmarks.leftHip!.y };
+  assert.equal(postureOf(landmarks, 0.75), null);
+  const faint = seated(standing).landmarks;
+  faint.leftKnee = { ...faint.leftKnee!, confidence: 0.17 };
+  faint.rightKnee = { ...faint.rightKnee!, confidence: 0.17 };
+  assert.equal(postureOf(faint, 0.75), null);
+});

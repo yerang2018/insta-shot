@@ -154,6 +154,8 @@ enum PoseReader {
   private static let maxBlankNextToPhoto = 0.03
   /// 인스타 사진으로 있을 법한 가로÷세로: 3:4(0.75)에서 1.91:1까지. 9:16(스토리, 릴스)은 사진 위에 글자가 얹혀 있어 자르지 않는다.
   private static let postAspects = 0.72...2.05
+  /// 사진 경계 바깥에서 빈 줄을 찾아보는 줄 수.
+  private static let edgeSearch = 3
 
   /// 인스타 게시물 같은 화면 캡처에서 사진 부분(0~1). 자신이 없으면 nil(자르지 않는다). 틀리게 자르는 것이 안 자르는 것보다 나쁘다.
   static func postPhoto(data: [UInt8], width: Int, height: Int) -> CGRect? {
@@ -198,8 +200,29 @@ enum PoseReader {
     var best: CGRect?
     var bestHeight = 0
     let marginBelow = Int(Double(height) * screenMarginBelow)
+    func share(_ y: Int, _ test: (Int, Int, Int) -> Bool) -> Double {
+      var count = 0
+      for x in 0..<width { let i = (y * width + x) * 4; if test(Int(data[i]), Int(data[i + 1]), Int(data[i + 2])) { count += 1 } }
+      return Double(count) / Double(width)
+    }
+    /// 사진 경계 바로 바깥 3줄 안에서 처음 나오는 빈 줄. 경계 줄은 줄여 그리면서 색이 섞여 빈 줄로 안 보일 수 있다.
+    func firstBlank(from start: Int, step: Int) -> Int? {
+      for offset in 0..<edgeSearch { let y = start + offset * step; if y >= 0 && y < height && blankRow[y] { return y } }
+      return nil
+    }
+    /// 빈 줄이 길게 이어져도 받아 주는 경우: 어두운 화면의 사진 보기(배경이 정확히 검정)에서 3:4보다 납작한 사진.
+    /// 빈 줄이 거의 완전한 검정이고, 사진 쪽 첫 줄은 거의 다 검정이 아니어야 한다(곧은 사진 가장자리).
+    func viewerEdge(run start: Int, length: Int, step: Int, inside: Int) -> Bool {
+      guard !light, inside >= 0, inside < height else { return false }
+      for k in 1..<max(1, length) where share(start + k * step, { max($0, $1, $2) <= 4 }) < 0.99 { return false }
+      return share(inside, { max($0, $1, $2) > 6 }) >= 0.9
+    }
     for (top, bottom) in blocks where top >= margin && height - bottom >= marginBelow && bottom - top > bestHeight {
-      if blankRun(from: top - 1, step: -1) > maxBlank || blankRun(from: bottom, step: 1) > maxBlank { continue }
+      // 경계 바깥에 빈 줄이 없으면 화면 줄이 아니라 사진 속 경계(하얗게 날아간 하늘과 지평선 등)다.
+      guard let above = firstBlank(from: top - 1, step: -1), let below = firstBlank(from: bottom, step: 1) else { continue }
+      let runAbove = blankRun(from: above, step: -1), runBelow = blankRun(from: below, step: 1)
+      if runAbove > maxBlank && !viewerEdge(run: above, length: runAbove, step: -1, inside: top + 1) { continue }
+      if runBelow > maxBlank && !viewerEdge(run: below, length: runBelow, step: 1, inside: bottom - 2) { continue }
       // 양옆도 배경색 기둥이 있으면 벗긴다(가로를 꽉 채우지 않는 사진).
       let column = { (x: Int) in Double((top..<bottom).filter { background(x, $0) }.count) >= Double(bottom - top) * 0.9 }
       var left = 0, right = width

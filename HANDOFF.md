@@ -2,6 +2,12 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-25 05:10: 26 real Instagram captures (Claude, on the Mac)
+
+예랑님 sent 26 more captures (IMG_7032 to 7057, not committed). Five did not crop: the black full-screen post viewer shows a photo shorter than 3:4 with long black bands, which the blank-run rule rejected. postPhoto now (a) looks for the first blank row within 3 rows outside each edge and skips the block if there is none on either side (a boundary inside the photo, such as a blown-out sky), (b) counts the blank run from there, and (c) accepts a long run only in dark mode when the run is pure black (max channel at most 4 on 99% of each row) and the first row inside the photo is at least 90% non-black (a straight photo edge). Result: 26/26 crop within 15 px of the true edges; the earlier 3 captures and the 12 mock screens are unchanged.
+
+Reading the cropped photos showed the sitting rule called two standing people on stairs sitting (7045, 7046: faint knee points on a hand or a step). `postureOf` now says unknown when the two legs disagree, or when every sitting-side knee is below 0.2 confidence. Now: 7032, 7034 and the earlier squat 7030 read as sitting; the squat 7035 and leg-up 7050 read as unknown; no standing photo reads as sitting. Test sets 51/54, 213 tests pass.
+
 ## 2026-12-25 04:50: sitting references (Claude, on the Mac)
 
 A sitting or squatting reference used to get odd limb-angle phrases, and with the pose switch off a standing person could turn the light green. `postureOf` (pose-limbs.ts) now compares how far the knees sit below the hips, divided by torso length: under 0.3 is sitting, over 0.45 standing (test photos: squat about 0, standing 0.5 to 1.1), otherwise unknown. When the reference and the live person differ, the guidance says "사진처럼 앉아 주세요" or "사진처럼 서 주세요" before anything else, even with pose guidance off, so no green light. Test sets still 51/54; replaying the standing recording against 예랑님's squatting capture with pose off gives 0% green (before: could pass). 212 tests pass. Not tried with a real sitting person.

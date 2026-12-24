@@ -323,19 +323,27 @@ export const STANDING_DROP = 0.45;
 /** 앉은 사진은 골반과 무릎이 겹쳐 흐리게 잡힌다. 그래서 다른 비교보다 낮은 자신감까지 쓴다. */
 const POSTURE_CONFIDENCE = 0.15;
 
+/** 앉았다고 하려면 앉은 쪽 무릎 중 하나는 이만큼 또렷해야 한다. 흐린 무릎 점은 손이나 계단 모서리를 잡기도 한다. */
+const SITTING_KNEE_CONFIDENCE = 0.2;
+
 /**
- * 앉았는지 섰는지. 어깨, 골반, 무릎이 보이는 쪽마다 "무릎이 골반 아래로 얼마나 내려갔는지 ÷ 몸통 길이"를 재서 평균을 본다.
- * 무릎이 안 보이거나(가슴 위 사진) 사이 값이면 null.
+ * 앉았는지 섰는지. 어깨, 골반, 무릎이 보이는 쪽마다 "무릎이 골반 아래로 얼마나 내려갔는지 ÷ 몸통 길이"를 잰다.
+ * 두 쪽의 판정이 서로 다르거나, 앉았다는 쪽의 무릎이 모두 흐리면 모른다고 한다. 틀리게 "앉아 주세요"라고 하는 것이 말하지 않는 것보다 나쁘다.
+ * 무릎이 안 보이면(가슴 위 사진) null.
  */
 export function postureOf(landmarks: Landmarks, aspect: number): Posture | null {
-  const drops: number[] = [];
+  const sides: { posture: Posture | null; knee: number }[] = [];
   for (const side of ['left', 'right'] as const) {
     const shoulder = landmarks[`${side}Shoulder`], hip = landmarks[`${side}Hip`], knee = landmarks[`${side}Knee`];
     if (!shoulder || !hip || !knee || [shoulder, hip, knee].some((point) => point.confidence < POSTURE_CONFIDENCE)) continue;
     const torso = Math.hypot((hip.x - shoulder.x) * aspect, hip.y - shoulder.y);
-    if (torso > 0.01) drops.push((knee.y - hip.y) / torso);
+    if (torso <= 0.01) continue;
+    const drop = (knee.y - hip.y) / torso;
+    sides.push({ posture: drop < SITTING_DROP ? 'sitting' : drop > STANDING_DROP ? 'standing' : null, knee: knee.confidence });
   }
-  if (!drops.length) return null;
-  const drop = drops.reduce((sum, value) => sum + value, 0) / drops.length;
-  return drop < SITTING_DROP ? 'sitting' : drop > STANDING_DROP ? 'standing' : null;
+  const found = new Set(sides.map((side) => side.posture));
+  if (found.size !== 1) return null;
+  const posture = sides[0]!.posture;
+  if (posture === 'sitting' && !sides.some((side) => side.knee >= SITTING_KNEE_CONFIDENCE)) return null;
+  return posture;
 }
