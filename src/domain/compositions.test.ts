@@ -157,3 +157,18 @@ test('추천 안내는 "사진처럼"이라고 하지 않고, 카메라를 올�
   const review = reviewTextFor(reviewShot(compositionRecipe(pick, table)!, person({ noseY: 0.2 }), config), 2, true);
   assert.ok(![review.headline, ...review.points, review.next].join(' ').includes('레퍼런스'), JSON.stringify(review));
 });
+
+test('긴 외투에 골반이 가려지고 몸을 돌려 어깨가 좁아 보여도 크기를 제대로 잰다', () => {
+  // 골반과 무릎이 안 보이고, 외투와 가방 때문에 사람 틀이 넓고, 비스듬히 서서 어깨너비가 60%로 보인다.
+  const coat = (torso: number): Observation => {
+    const seen = person({ torso, noseY: 0.41, feet: false });
+    delete seen.landmarks.leftHip; delete seen.landmarks.rightHip;
+    for (const name of ['leftShoulder', 'rightShoulder'] as const) seen.landmarks[name] = { ...seen.landmarks[name]!, x: 0.5 + (seen.landmarks[name]!.x - 0.5) * 0.6 };
+    const box = seen.person!;
+    return { ...seen, person: { x: box.x - box.width * 0.25, y: box.y, width: box.width * 1.5, height: 1 - box.y } };
+  };
+  const recipe = compositionRecipe({ framing: 'cut', side: 'center', torso: 0.29, noseY: 0.41, centerX: 0.5 }, table)!;
+  assert.equal(evaluateOnce(recipe, coat(0.29), config).instruction, 'hold');
+  assert.equal(evaluateOnce(recipe, coat(0.22), config).instruction, 'move-closer');
+  assert.equal(evaluateOnce(recipe, coat(0.38), config).instruction, 'move-back');
+});
