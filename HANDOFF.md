@@ -2,6 +2,10 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-25 03:40: winter coats in the recommendation mode (Claude, in the cloud)
+
+Simulated people whose hips, knees and elbows are hidden by a long coat (outline 15% wider). The reference mode held up (215 of 216 green). The recommendation mode compared the coat's outline with the average outline in the table, so some greens were far too close. For table-made recipes guidance.ts now uses shoulder width or head-to-shoulder height, whichever is larger (turning narrows the shoulders, bowing the head shortens the neck), before falling back to the outline. Coat runs: green 206 to 213 of 216, wrong size at green 42 to 28. Normal clothes: wrong size 54 to 38 of 864. Recipes from a reference photo are measured exactly as before. Also simulated: back view, one side hidden, outline only, and holding the phone sideways (99% green in both modes). 230 tests pass; the new test fails without the change. Simulation only, no real coat.
+
 ## 2026-12-25 03:35: recommended compositions without a reference (Claude, in the cloud)
 
 예랑님 asked for guidance when no reference is attached, judged by the influencer photos they gave, not by Claude's taste. DESIGN.md 12-1 has the design.

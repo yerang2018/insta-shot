@@ -183,6 +183,10 @@ function sizeDifference(recipe: Recipe, view: ProjectedObservation, person: Norm
   if (all.length >= MIN_RULERS) return { ratio: median(all), basis: 'segments' };
   const torso = lengthRatios(recipe.landmarks, live, RULERS.slice(0, 2), recipe.aspect, confidence);
   if (torso.length > 0) return { ratio: average(torso), basis: 'torso' };
+  if (recipe.source === 'curated') {
+    const upper = upperBodyRatio(recipe.landmarks, live, recipe.aspect, confidence);
+    if (upper != null) return { ratio: upper, basis: 'few' };
+  }
   if (recipe.crop === 'chest-up' || view.clippedVertically) {
     // 상반신 사진은 사람 틀이 자주 틀린다(아래로 치우치면 틀이 반으로 줄기도 했다). 너무 가까워 골반이 화면 밖에 있을 때도
     // 잘린 틀은 자가 못 된다. 어깨와 코가 보이면 그걸로 잰다.
@@ -209,6 +213,18 @@ function sizeDifference(recipe: Recipe, view: ProjectedObservation, person: Norm
     return { ratio: Math.max(person.height / recipe.subject.height, 1 + config.scaleTolerance * 1.5), basis: 'box-cut' };
   }
   return { ratio: 1, basis: 'unknown' };
+}
+
+/**
+ * 추천 구도에서 골반이 안 보일 때(긴 외투, 가방) 어깨너비와 코 높이로 재는 자.
+ * 추천 구도의 사람 틀은 평균 몸이라 외투를 입은 사람의 틀과 견주면 틀린다. 몸을 돌리면 어깨너비가, 고개를 숙이면 코 높이가 짧아 보이므로 둘 중 큰 쪽을 믿는다.
+ */
+function upperBodyRatio(before: Landmarks, now: Landmarks, aspect: number, confidence: number): number | null {
+  const read = ({ nose, leftShoulder: left, rightShoulder: right }: Landmarks) =>
+    confidentPoint(nose, confidence) && confidentPoint(left, confidence) && confidentPoint(right, confidence)
+      ? { width: Math.hypot((left.x - right.x) * aspect, left.y - right.y), neck: (left.y + right.y) / 2 - nose.y } : null;
+  const wanted = read(before), seen = read(now);
+  return wanted && seen ? Math.max(seen.width / wanted.width, seen.neck / wanted.neck) : null;
 }
 
 const EDGE = 0.01;
