@@ -141,3 +141,36 @@ test('사람을 열 장면 중 세 장면꼴로 놓쳐도 "사람이 안 보여�
     assert.ok(missing <= 3, `seed ${seed}: ${missing}장면`);
   }
 });
+
+test('안내대로 걷고 멈추는 데 0.5초가 걸리는 사람도 지나쳐 갔다 왔다 하지 않고 초록불까지 간다', () => {
+  // 안내가 바뀐 것을 보고 0.5초 뒤에 움직임을 바꾸는 촬영자. "많이"면 성큼, "살짝"이면 천천히 움직인다.
+  let reversals = 0, runs = 0, slowest = 0;
+  for (const start of [0.55, 0.7, 1.4, 1.7]) {
+    for (let seed = 1; seed <= 10; seed += 1) {
+      const random = seededRandom(seed * 100 + Math.round(start * 10));
+      const session = createGuidanceSession(recipe);
+      let size = start, shift = (random() - 0.5) * 0.3, readyAt: number | null = null;
+      let acting: GuidanceOutput | null = null;
+      const seen: GuidanceOutput[] = [], spoken: string[] = [];
+      for (let now = 0; now < 30_000; now += 100) {
+        const box = scaledBox(size);
+        const output = session.update(shaken(fakeObservation({ box: { ...box, x: box.x + shift } }), NORMAL, random, now), now);
+        if (output.ready) { readyAt = now; break; }
+        if (spoken.at(-1) !== output.instruction) spoken.push(output.instruction);
+        seen.push(output);
+        acting = seen[seen.length - 6] ?? null;
+        const fast = acting?.strength === 'large';
+        if (acting?.instruction === 'move-closer') size *= fast ? 1.03 : 1.012;
+        if (acting?.instruction === 'move-back') size /= fast ? 1.03 : 1.012;
+        if (acting?.instruction === 'pan-camera-right') shift -= fast ? 0.015 : 0.006;
+        if (acting?.instruction === 'pan-camera-left') shift += fast ? 0.015 : 0.006;
+      }
+      assert.ok(readyAt != null, `크기 ${start}, seed ${seed}: 30초 안에 초록불이 안 켜짐 (${spoken.join(' ')})`);
+      runs += 1;
+      slowest = Math.max(slowest, readyAt);
+      if (spoken.includes('move-closer') && spoken.includes('move-back')) reversals += 1;
+    }
+  }
+  assert.ok(reversals <= runs * 0.15, `${runs}번 가운데 ${reversals}번 앞뒤로 왔다 갔다 함`);
+  assert.ok(slowest <= 20_000, `가장 오래 걸린 경우 ${slowest / 1000}초`);
+});
