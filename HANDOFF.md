@@ -2,6 +2,12 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-25 03:00: Instagram post screenshots (Claude, on the Mac)
+
+예랑님 will add Instagram screenshots as references. `PoseReader.postPhoto` finds the photo inside an Instagram post screen (rule in DESIGN.md) and the app crops to it like the band trim. The band trim now needs bands of at least 4% (a screenshot's blank 2% above the status bar was being trimmed).
+- Checked on the Mac with 10 made-up Instagram-style screens (not real captures; public test photos pasted into a drawn feed layout, light and dark, 4:5, 3:4, 1:1, 1.91:1, with and without a stories row): all 7 normal posts cropped within 0.5% of the true edges. A photo whose top fifth is plain white and a post cut off by the tab bar were left uncropped, as intended. The Photos-app screenshot and a plain photo behave as before.
+- Not checked: real Instagram captures (asked 예랑님 for two or three), a post half-hidden at the top of the screen (would be cropped wrongly), the phone.
+
 ## 2026-12-25 02:30: screenshot references, first live-person recording (Claude, on the Mac)
 
 예랑님 filmed himself at home (screen recordings 2 and 3, reference "IMG_7024 2.PNG", a Photos-app screenshot with black bands). The green light came on while he stood clearly smaller and lower than in the reference.

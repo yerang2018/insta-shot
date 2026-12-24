@@ -87,8 +87,8 @@ enum PoseReader {
 
   /// 띠로 보는 줄: 한 줄 안의 색이 거의 같고(차이 이 값 이하), 아주 어둡거나 아주 밝다.
   private static let bandSpread = 14
-  /// 한쪽 띠가 이보다 얇으면 사진 가장자리로 보고 자르지 않는다.
-  private static let minBand = 0.02
+  /// 한쪽 띠가 이보다 얇으면 사진 가장자리로 보고 자르지 않는다. 화면 캡처의 상태 표시줄 위 빈 줄(약 2%)은 띠가 아니다.
+  private static let minBand = 0.04
 
   /// 화면 캡처처럼 위아래(또는 양옆)에 검은 띠나 흰 띠가 있으면 그것을 뺀 사진 부분(0~1)을 돌려준다. 띠가 없으면 전체.
   /// 인스타 화면처럼 글자와 단추가 섞인 띠는 한 가지 색이 아니라서 자르지 않는다.
@@ -115,6 +115,11 @@ enum PoseReader {
       let level = (low[0] + low[1] + low[2]) / 3
       return spread <= bandSpread && (high.max()! <= 40 || level >= 225)
     }
+    if Double(image.width) / Double(image.height) < screenshotAspect, let post = postPhoto(data: data, width: width, height: height) {
+      // 인스타 게시물 화면: 위아래에 글자와 단추가 있는 흰(또는 검은) 화면 줄이 있고, 사진은 가운데에 가로로 꽉 찬다.
+      // 사진 앱 화면처럼 9:16 사진이 들어간 캡처는 비율이 맞지 않아 여기서 빠지고, 아래의 띠 벗기기로 간다.
+      return post
+    }
     let row = { (y: Int) in plain((0..<width).map { ($0, y) }) }
     let column = { (x: Int) in plain((0..<height).map { (x, $0) }) }
     var top = 0, bottom = height, left = 0, right = width
@@ -128,6 +133,79 @@ enum PoseReader {
     let w = width - l - r, h = height - t - b
     guard t + b + l + r > 0, Double(w) / Double(width) >= 0.4, Double(h) / Double(height) >= 0.4 else { return full }
     return CGRect(x: Double(l) / Double(width), y: Double(t) / Double(height), width: Double(w) / Double(width), height: Double(h) / Double(height))
+  }
+
+  /// 가로÷세로가 이보다 작으면 휴대폰 화면 캡처로 본다(아이폰 화면은 0.46). 사진기 사진은 9:16(0.56)보다 길쭉하지 않다.
+  private static let screenshotAspect = 0.52
+  /// 화면 줄: 양 끝이 배경색이고 줄의 이 비율 이상이 배경색이다(글자 줄, 계정 이름 줄, 하트 줄).
+  private static let screenRowShare = 0.6
+  /// 사진 덩어리 안에서 이보다 짧게(세로의 2%) 끊긴 틈은 사진의 흰 부분으로 보고 잇는다.
+  private static let photoGap = 0.02
+  /// 사진 위에 화면 줄이 이만큼(세로의 2%) 이상 있어야 게시물 화면으로 믿는다.
+  private static let screenMargin = 0.02
+  /// 사진 아래에는 하트 줄과 탭 줄이 있어 화면 줄이 이만큼(세로의 12%) 이상이다. 탭 줄(약 10%)만 있으면 사진이 탭 줄에 가려 잘린 것이다.
+  private static let screenMarginBelow = 0.12
+  /// 사진 바로 위나 아래에 아무것도 없는 빈 줄이 이보다(세로의 3%) 길게 이어지면 자르지 않는다.
+  /// 인스타 화면에서는 사진 바로 위에 계정 이름 줄, 바로 아래에 하트 줄이 붙어 있다. 길게 비어 있으면 사진 속 흰 벽이나 하늘일 수 있다.
+  private static let maxBlankNextToPhoto = 0.03
+  /// 인스타 사진으로 있을 법한 가로÷세로: 3:4(0.75)에서 1.91:1까지. 9:16(스토리, 릴스)은 사진 위에 글자가 얹혀 있어 자르지 않는다.
+  private static let postAspects = 0.72...2.05
+
+  /// 인스타 게시물 같은 화면 캡처에서 사진 부분(0~1). 자신이 없으면 nil(자르지 않는다). 틀리게 자르는 것이 안 자르는 것보다 나쁘다.
+  static func postPhoto(data: [UInt8], width: Int, height: Int) -> CGRect? {
+    // 배경색: 맨 위 3% 줄(상태 표시줄)의 평균 밝기로 밝은 모드인지 어두운 모드인지 정한다.
+    let head = max(1, height * 3 / 100)
+    var sum = 0
+    for y in 0..<head { for x in 0..<width { let i = (y * width + x) * 4; sum += Int(data[i]) + Int(data[i + 1]) + Int(data[i + 2]) } }
+    let light = sum / (head * width * 3) >= 128
+    func background(_ x: Int, _ y: Int) -> Bool {
+      let i = (y * width + x) * 4
+      let r = Int(data[i]), g = Int(data[i + 1]), b = Int(data[i + 2])
+      return light ? min(r, g, b) >= 232 : max(r, g, b) <= 28
+    }
+    let edge = max(1, width / 80)
+    let screenRow = (0..<height).map { y -> Bool in
+      for x in 0..<edge where !background(x, y) || !background(width - 1 - x, y) { return false }
+      let count = (0..<width).filter { background($0, y) }.count
+      return Double(count) >= Double(width) * screenRowShare
+    }
+    let blankRow = (0..<height).map { y in screenRow[y] && Double((0..<width).filter { background($0, y) }.count) >= Double(width) * 0.99 }
+    let maxBlank = Int(Double(height) * maxBlankNextToPhoto)
+    func blankRun(from start: Int, step: Int) -> Int {
+      var y = start, count = 0
+      while y >= 0 && y < height && blankRow[y] { count += 1; y += step }
+      return count
+    }
+    // 사진 줄이 이어진 덩어리들. 짧은 틈은 잇는다.
+    var blocks: [(Int, Int)] = []
+    var y = 0
+    while y < height {
+      if screenRow[y] { y += 1; continue }
+      var end = y
+      while end < height && !screenRow[end] { end += 1 }
+      if let last = blocks.last, Double(y - last.1) <= Double(height) * photoGap { blocks[blocks.count - 1].1 = end } else { blocks.append((y, end)) }
+      y = end
+    }
+    let margin = Int((Double(height) * screenMargin).rounded(.up))
+    var best: CGRect?
+    var bestHeight = 0
+    let marginBelow = Int(Double(height) * screenMarginBelow)
+    for (top, bottom) in blocks where top >= margin && height - bottom >= marginBelow && bottom - top > bestHeight {
+      if blankRun(from: top - 1, step: -1) > maxBlank || blankRun(from: bottom, step: 1) > maxBlank { continue }
+      // 양옆도 배경색 기둥이 있으면 벗긴다(가로를 꽉 채우지 않는 사진).
+      let column = { (x: Int) in Double((top..<bottom).filter { background(x, $0) }.count) >= Double(bottom - top) * 0.9 }
+      var left = 0, right = width
+      while left < right && column(left) { left += 1 }
+      while right > left && column(right - 1) { right -= 1 }
+      // 경계 줄은 줄여 그리면서 섞인 색이라 한 줄씩 더 들어간다.
+      let t = top + 1, b = bottom - 1, l = left > 0 ? left + 1 : 0, r = right < width ? right - 1 : width
+      guard b > t, r - l >= width * 6 / 10 else { continue }
+      // 실제 가로세로 비율(그림을 가로 160칸으로 줄였으니 칸 비율이 곧 사진 비율이다).
+      guard postAspects.contains(Double(r - l) / Double(b - t)) else { continue }
+      best = CGRect(x: Double(l) / Double(width), y: Double(t) / Double(height), width: Double(r - l) / Double(width), height: Double(b - t) / Double(height))
+      bestHeight = bottom - top
+    }
+    return best
   }
 
   // MARK: - 초점
