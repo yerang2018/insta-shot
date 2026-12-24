@@ -2,6 +2,10 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-25 04:00: plain start page (Claude, on the Mac)
+
+예랑님 asked for a plain start page that goes straight to picking references. Removed the illustration, the hero text, the FRAME header and badge, and the 01/02/03 step bar (on every screen; the check and review screens keep their own titles and back button). Empty state: title, one line, a large "앨범에서 사진 선택" button, privacy line; the footer is hidden until a photo is picked. Checked on the simulator: empty, three photos, one photo, next to the check screen and back, delete back to empty. Typecheck and 204 tests pass. Camera, guidance and cropping untouched.
+
 ## 2026-12-25 03:40: real Instagram captures, manual crop (Claude, on the Mac)
 
 - 예랑님 sent three real Instagram post captures (light mode, 3:4 photos; not committed). The Swift reader crops all three within 15 px of the photo edges (7029: 475–2019 vs 465–2025, 7030: 519–2070 vs 516–2076, 7031: 534–2078 vs 528–2088). Gaps are now joined only between blocks of 5%+ height, so dense text rows (song title, long caption) are not glued to the photo; a capture with a dense caption added under 7030 still crops right. The 10 made-up screens, the Photos-app capture and a plain photo give the same results as before.
