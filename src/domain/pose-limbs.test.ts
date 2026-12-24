@@ -230,3 +230,21 @@ test('앞뒤가 반대면 팔다리보다 먼저 돌아서라고 한다', () => 
   assert.equal(toBack.status === 'compared' && toBack.worst.adjustment, 'turn-back');
   assert.equal(toFront.status === 'compared' && toFront.worst.adjustment, 'turn-front');
 });
+
+test('팔이 꺾인 방향은 같아도 손 높이가 다르면 손을 올리라고 한다 (팔꿈치가 카메라 쪽으로 나온 엄지척)', () => {
+  const at = (x: number, y: number) => ({ x, y, confidence: 0.9 });
+  const body = { nose: at(0.5, 0.15), leftShoulder: at(0.6, 0.3), rightShoulder: at(0.4, 0.3), leftElbow: at(0.65, 0.45), leftWrist: at(0.66, 0.6) };
+  // 레퍼런스: 오른손이 어깨 높이. 지금: 팔꿈치가 내려가 있어 손이 가슴 높이인데 아래팔 방향은 똑같다.
+  const reference = { ...body, rightElbow: at(0.38, 0.4), rightWrist: at(0.42, 0.3) };
+  const current = { ...body, rightElbow: at(0.38, 0.48), rightWrist: at(0.42, 0.38) };
+  const result = compareLimbs(reference, current, 1);
+  assert.equal(result.status, 'compared');
+  if (result.status !== 'compared') return;
+  assert.equal(result.worst.limb, 'rightForearm');
+  assert.equal(result.worst.adjustment, 'raise');
+  assert.equal(result.worst.side, 'right');
+  assert.ok(result.worst.differenceDegrees > 25, String(result.worst.differenceDegrees));
+  // 손 높이가 같으면 손 높이 때문에 깎이지 않는다.
+  const same = compareLimbs(reference, reference, 1);
+  assert.equal(same.status === 'compared' ? same.score : null, 100);
+});

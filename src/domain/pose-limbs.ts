@@ -95,6 +95,19 @@ const CLEAR_FACING_GAP = 0.07;
 const TURN_DEGREES = 90;
 /** 양쪽 어깨(또는 골반)의 가로 간격이 이보다 좁으면 옆모습으로 보고 왼쪽 오른쪽을 말하지 않는다. */
 const MIN_SIDE_GAP = 0.01;
+/**
+ * 손 높이: 어깨에서 손목까지의 높이 차이를 어깨너비 단위로 비교해서 각도처럼 쓴다. 어깨너비 0.05까지는 떨림으로 보고, 그 위로 0.1마다 20도로 친다(0.175면 25도).
+ * 실제 사진에서 닮은 장면끼리는 0.13 아래, 예랑님 영상의 다른 손 높이는 0.18~0.25였다.
+ * 팔꿈치가 카메라 쪽으로 나오면 위팔이 짧게 찍혀서, 팔이 꺾인 방향은 같아도 손 높이가 크게 다를 수 있다
+ * (2026-12-25 예랑님 영상: 레퍼런스는 엄지가 어깨 높이, 초록불 때는 가슴 높이였는데 각도로는 3~9도 차이였다).
+ * 팔꿈치가 흐려서 아래팔 방향을 못 잴 때도 손 높이는 잴 수 있다.
+ */
+const HAND_DEGREES_PER_WIDTH = 200;
+const HAND_DEAD_ZONE = 0.05;
+/** 어깨너비가 코-어깨 높이의 이 배수보다 좁으면 몸이 돌아간 것으로 보고 손 높이를 재지 않는다. 돌면 어깨너비가 줄어 값이 부풀려진다. */
+const MIN_FRONT_RATIO = 1.2;
+/** 위팔이나 아래팔 각도가 이만큼 다르면 손 높이는 보지 않는다(각도 안내가 먼저 나간다). */
+const HAND_CHECK_BELOW_DEGREES = 20;
 
 /** 왼쪽 오른쪽을 가릴 때 견줄 관절. 앞에 있는 것부터 쓴다. 팔은 어깨, 다리는 골반이 가장 덜 움직인다. */
 const SIDE_ANCHORS = {
@@ -199,6 +212,18 @@ function screenSideOf(current: Landmarks, limb: LimbName, minConfidence: number)
   return null;
 }
 
+/** 어깨 가운데에서 손목까지 내려간 높이(어깨너비 단위, 아래가 +). 어깨 둘, 손목, 코가 또렷하고 몸이 정면에 가까워야 잰다. */
+function handHeight(landmarks: Landmarks, side: 'left' | 'right', aspect: number, minConfidence: number): number | null {
+  const { leftShoulder, rightShoulder, nose } = landmarks;
+  const wrist = landmarks[`${side}Wrist`];
+  if (!confidentPoint(leftShoulder, minConfidence) || !confidentPoint(rightShoulder, minConfidence)
+    || !confidentPoint(wrist, minConfidence) || !confidentPoint(nose, minConfidence)) return null;
+  const width = Math.hypot((leftShoulder.x - rightShoulder.x) * aspect, leftShoulder.y - rightShoulder.y);
+  const shoulderY = (leftShoulder.y + rightShoulder.y) / 2;
+  if (width < MIN_SEGMENT_LENGTH || width < Math.abs(shoulderY - nose.y) * MIN_FRONT_RATIO) return null;
+  return (wrist.y - shoulderY) / width;
+}
+
 /** 가장 먼저 고칠 부위. 앞뒤가 반대면 팔다리보다 돌아서는 것이 먼저다. */
 export function worstLimb(limbs: readonly LimbFocus[]): LimbFocus | null {
   const turn = limbs.find((item) => item.adjustment === 'turn-front' || item.adjustment === 'turn-back');
@@ -236,6 +261,29 @@ export function compareLimbs(
       side,
       screenSide,
     });
+  }
+
+  // 옆모습에서는 어깨너비가 줄어 손 높이가 부풀려지므로 앞모습이나 뒷모습일 때만 본다.
+  if (!profile && facing != null && referenceFacing != null) {
+    for (const side of ['left', 'right'] as const) {
+      // 레퍼런스에서 손이 팔꿈치보다 위에 있을 때(엄지척, 손을 얼굴 쪽으로 올린 자세)만 본다.
+      // 팔꿈치가 카메라 쪽으로 나와 위팔이 짧게 찍히는 건 이런 자세이고, 팔을 내린 자세에서는 떨림만 키운다.
+      const referenceElbow = reference[`${side}Elbow`], referenceWrist = reference[`${side}Wrist`];
+      if (!confidentPoint(referenceElbow, minConfidence) || !confidentPoint(referenceWrist, minConfidence) || referenceWrist.y >= referenceElbow.y) continue;
+      const before = handHeight(reference, side, aspect, minConfidence);
+      const now = handHeight(current, side, aspect, minConfidence);
+      if (before == null || now == null) continue;
+      const degrees = Math.max(0, Math.abs(now - before) - HAND_DEAD_ZONE) * HAND_DEGREES_PER_WIDTH;
+      const limb = `${side}Forearm` as const;
+      const at = differences.findIndex((item) => item.limb === limb);
+      if (at >= 0 && differences[at]!.differenceDegrees >= degrees) continue;
+      // 팔 각도가 이미 다르면 그쪽 문장("팔을 붙여요" 등)이 더 정확하다. 손 높이는 각도로는 비슷해 보일 때만 본다.
+      const arm = differences.filter((item) => item.limb === limb || item.limb === `${side}UpperArm`);
+      if (arm.some((item) => item.differenceDegrees >= HAND_CHECK_BELOW_DEGREES)) continue;
+      const screenSide = screenSideOf(current, limb, minConfidence);
+      const focus: LimbFocus = { limb, differenceDegrees: degrees, adjustment: now > before ? 'raise' : 'lower', side: screenSide == null ? null : side, screenSide };
+      if (at >= 0) differences[at] = focus; else differences.push(focus);
+    }
   }
 
   if (facing != null && referenceFacing != null && facing * referenceFacing < 0
