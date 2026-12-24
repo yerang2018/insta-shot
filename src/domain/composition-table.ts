@@ -71,33 +71,33 @@ export const COMPOSITION_TABLE: CompositionTable = {
       "count": 12,
       "torso": [
         0.195,
-        0.258,
-        0.272
+        0.24,
+        0.293
       ],
       "noseY": [
-        0.356,
-        0.413,
-        0.441
+        0.345,
+        0.407,
+        0.432
       ],
-      "above": 0.423,
+      "above": 0.383,
       "below": null,
-      "halfWidth": 0.88,
+      "halfWidth": 0.888,
       "joints": {
         "shoulder": [
-          0.316,
-          0.321
+          0.288,
+          0.369
         ],
         "hip": [
-          0.181,
-          1.299
+          0.178,
+          1.401
         ]
       }
     }
   },
   "sideShift": [
-    0.132,
-    0.152,
-    0.188
+    0.14,
+    0.155,
+    0.191
   ],
   "centerX": 0.506
 };

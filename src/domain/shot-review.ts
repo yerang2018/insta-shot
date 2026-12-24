@@ -2,6 +2,7 @@ import { DEFAULT_GUIDANCE_CONFIG, evaluateOnce, poseIsOff, type GuidanceConfig, 
 import type { Observation } from './observation.ts';
 import type { LimbFocus } from './pose-limbs.ts';
 import type { CropKind, Recipe } from './recipe.ts';
+import type { Photo } from './session.ts';
 
 /**
  * 찍은 사진 한 장을 레퍼런스와 비교해서 "무엇이 얼마나 달랐는지"를 정리한다.
@@ -10,14 +11,14 @@ import type { CropKind, Recipe } from './recipe.ts';
  */
 
 /** 어긋난 항목. 사진에 보이는 그대로 적는다(사람이 작다, 왼쪽에 있다). */
-export type ReviewPoint = 'person-small' | 'person-large' | 'person-left' | 'person-right' | 'person-high' | 'person-low' | 'feet-cut' | 'head-cut' | 'pose-differs';
+export type ReviewPoint = 'person-small' | 'person-large' | 'person-left' | 'person-right' | 'person-high' | 'person-low' | 'feet-cut' | 'head-cut' | 'shot-from-above' | 'tilted' | 'pose-differs';
 
 export type ReviewFinding = {
   point: ReviewPoint;
   /** 합격선의 몇 배나 어긋났는지. 1을 넘으면 어긋난 것이고, 클수록 심하다. */
   severity: number;
-  /** 화면에 보여 줄 크기(%). 크기는 "몇 % 작다", 위치는 "화면의 몇 %", 포즈는 포즈 점수. */
-  amountPercent: number;
+  /** 화면에 보여 줄 숫자. 크기는 "몇 % 작다", 위치는 "화면의 몇 %", 포즈는 포즈 점수, 기울기는 도. */
+  amount: number;
 };
 
 /** match: 합격선 안. close: 조금 벗어남. different: 많이 벗어남. */
@@ -53,20 +54,26 @@ export function reviewShot(
   const findings: ReviewFinding[] = [];
   const add = (point: ReviewPoint, deviation: number, tolerance: number) => {
     const severity = Math.abs(deviation) / tolerance;
-    if (severity > 1) findings.push({ point, severity, amountPercent: Math.round(Math.abs(deviation) * 100) });
+    if (severity > 1) findings.push({ point, severity, amount: Math.round(Math.abs(deviation) * 100) });
   };
   const scale = measurement.scaleRatio - 1;
   add(scale < 0 ? 'person-small' : 'person-large', scale, config.scaleTolerance);
   add(measurement.horizontalOffset < 0 ? 'person-left' : 'person-right', measurement.horizontalOffset, config.offsetToleranceX);
   add(measurement.verticalOffset < 0 ? 'person-high' : 'person-low', measurement.verticalOffset, config.offsetToleranceY);
   if (evaluation.instruction === 'feet-cut' || evaluation.instruction === 'head-cut') {
-    findings.push({ point: evaluation.instruction, severity: 1.5, amountPercent: 0 });
+    findings.push({ point: evaluation.instruction, severity: 1.5, amount: 0 });
   }
+  // 기울기와 내려다본 각도는 사진에서 읽을 수 없어서, 셔터를 누를 때 적어 둔 센서 값이 있을 때만 말한다.
+  if (measurement.pitchExcess != null && measurement.pitchExcess > 0) {
+    findings.push({ point: 'shot-from-above', severity: 1 + measurement.pitchExcess / 5, amount: Math.round(measurement.pitchExcess) });
+  }
+  const roll = Math.abs(measurement.rollOffset ?? 0);
+  if (roll > config.rollToleranceDegrees) findings.push({ point: 'tilted', severity: roll / config.rollToleranceDegrees, amount: Math.round(roll) });
   if (measurement.poseScore != null && poseIsOff(measurement, config)) {
     // 포즈 점수는 100점 만점이라 다른 항목과 단위가 다르다. 합격선에서 0점까지를 "합격선의 1배에서 largeFactor배"로 편다.
     // 점수는 괜찮은데 팔다리 하나만 많이 다른 경우는 0으로 본다.
     const shortfall = Math.max(0, config.minPoseScore - measurement.poseScore) / config.minPoseScore;
-    findings.push({ point: 'pose-differs', severity: 1 + shortfall * (config.largeFactor - 1), amountPercent: Math.round(measurement.poseScore) });
+    findings.push({ point: 'pose-differs', severity: 1 + shortfall * (config.largeFactor - 1), amount: Math.round(measurement.poseScore) });
   }
   findings.sort((a, b) => b.severity - a.severity);
 
@@ -101,6 +108,15 @@ export function wholeFrame(observation: Observation): Observation {
     frameAspect: observation.frameAspect * content.height / content.width,
     person: person && { x: content.x + person.x * content.width, y: content.y + person.y * content.height, width: person.width * content.width, height: person.height * content.height },
     landmarks,
+  };
+}
+
+/** 셔터를 누를 때 적어 둔 기울기 센서 값을 사진에서 읽은 값에 더한다. */
+export function withTilt(observation: Observation, tilt: Photo['tilt']): Observation {
+  return {
+    ...observation,
+    ...(tilt?.rollDegrees != null ? { rollDegrees: tilt.rollDegrees } : {}),
+    ...(tilt?.pitchDownDegrees != null ? { pitchDownDegrees: tilt.pitchDownDegrees } : {}),
   };
 }
 

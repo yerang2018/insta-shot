@@ -7,6 +7,8 @@ export type Tilt = {
   rollDegrees: number | null;
   /** 안내 그림과 글자가 똑바로 보이게 하려고 화면에서 돌려야 하는 각도. 폰을 가로로 들면 90도나 -90도, 거꾸로 들면 180도. */
   screenRotation: ScreenRotation;
+  /** 뒤 카메라가 수평보다 아래를 얼마나 내려다보는지(도). 똑바로 세우면 0, 바닥을 향하면 90, 올려다보면 음수. 잴 수 없으면 null. */
+  pitchDownDegrees: number | null;
 };
 
 export type ScreenRotation = 0 | 90 | -90 | 180;
@@ -42,5 +44,7 @@ export function readTilt(gravityX: number, gravityY: number, frameAspect: number
   let roll = known ? Math.atan2(gravityX, -gravityY) * 180 / Math.PI + screenRotation : 0;
   if (roll > 180) roll -= 360;
   if (roll < -180) roll += 360;
-  return { rollDegrees: reliable && Math.abs(roll) <= MAX_ROLL ? roll : null, screenRotation };
+  const strength = Math.hypot(gravityX, gravityY, gravityZ);
+  const pitchDownDegrees = known && Number.isFinite(gravityZ) && strength > 0 ? Math.asin(-gravityZ / strength) * 180 / Math.PI : null;
+  return { rollDegrees: reliable && Math.abs(roll) <= MAX_ROLL ? roll : null, screenRotation, pitchDownDegrees };
 }

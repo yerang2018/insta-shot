@@ -60,7 +60,7 @@ function FrameApp() {
   const activeReading = active ? readings[active.uri] : undefined;
   // 추천 구도로 찍은 사진은 그때의 구도와, 나머지는 고른 레퍼런스와 견준다.
   const compareWith = recommend ? (scene?.composition ? compositionRecipe(scene.composition, COMPOSITION_TABLE) : null) : activeReading?.status === 'ready' ? activeReading.recipe : null;
-  const review = useShotReview(stage === 'review' && !scene?.selfie ? scene?.uri ?? null : null, compareWith,
+  const review = useShotReview(stage === 'review' && !scene?.selfie ? scene : null, compareWith,
     recommend ? COMPOSITION_CONFIG : { ...DEFAULT_GUIDANCE_CONFIG, checkPose: cameraSettings.poseOn });
 
   // 처음 불러온 목록 그대로면 다시 적지 않는다.

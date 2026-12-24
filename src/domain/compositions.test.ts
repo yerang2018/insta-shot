@@ -172,3 +172,22 @@ test('긴 외투에 골반이 가려지고 몸을 돌려 어깨가 좁아 보여
   assert.equal(evaluateOnce(recipe, coat(0.22), config).instruction, 'move-closer');
   assert.equal(evaluateOnce(recipe, coat(0.38), config).instruction, 'move-back');
 });
+
+test('추천 구도는 위에서 내려다본 각도를 더 깐깐하게 보고, 초광각은 1배로 바꾸라고 한다', () => {
+  assert.equal(follow({ ...person(), pitchDownDegrees: 6, shownZoom: 1 }).instruction, 'hold');
+  assert.equal(follow({ ...person(), pitchDownDegrees: 13, shownZoom: 1 }).instruction, 'lower-phone');
+  assert.equal(follow({ ...person(), shownZoom: 0.5, minShownZoom: 0.5 }).instruction, 'switch-lens');
+  // 2배로 당겨 찍는 것은 막지 않는다.
+  assert.equal(follow({ ...person(), shownZoom: 2, minShownZoom: 0.5 }).instruction, 'hold');
+});
+
+test('폰이 얼굴보다 한참 높으면 다리가 선 것처럼 읽혀도 앉은 구도를 고른다', () => {
+  assert.equal(pickComposition({ ...person(), pitchDownDegrees: 8 }, table)!.framing, 'full');
+  assert.equal(pickComposition({ ...person(), pitchDownDegrees: 28 }, table)!.framing, 'sitting');
+});
+
+test('사람이 인플루언서 사진들보다 살짝 아래에 서면 머리 위를 줄이라고 한다', () => {
+  const low = follow(person({ torso: 0.3, noseY: table.framings.cut!.noseY[2] + 0.055, feet: false }));
+  assert.equal(low.pick.framing, 'cut');
+  assert.equal(low.instruction, 'tilt-camera-down');
+});

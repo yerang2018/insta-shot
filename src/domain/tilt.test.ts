@@ -62,3 +62,12 @@ test('대각선으로 들고 흔들려도 세로와 가로를 오가지 않는�
     assert.equal(readTilt(...gravity(degrees), null, -90).screenRotation, -90);
   }
 });
+
+test('뒤 카메라가 내려다보는 각도를 잰다: 세우면 0, 바닥을 보면 90, 올려다보면 음수', () => {
+  const pitched = (down: number): [number, number, number, 0, number] => [0, -Math.cos(down * Math.PI / 180), 0.75, 0, -Math.sin(down * Math.PI / 180)];
+  for (const down of [0, 13, 57, 90, -7]) near(readTilt(...pitched(down)).pitchDownDegrees, down);
+  // 폰을 가로로 들어도, 센서 세기가 1이 아니어도 같은 각도다.
+  near(readTilt(1.02 * Math.cos(0.3), 0, 4 / 3, 0, -1.02 * Math.sin(0.3)).pitchDownDegrees, 0.3 * 180 / Math.PI);
+  assert.equal(readTilt(NaN, NaN, 0.75).pitchDownDegrees, null);
+  assert.equal(readTilt(0, 0, 0.75).pitchDownDegrees, null);
+});

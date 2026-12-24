@@ -13,7 +13,7 @@ import { DEFAULT_GUIDANCE_CONFIG, SCALE_BASIS_NAMES } from './domain/guidance';
 import { createGuidanceSession, type GuidanceOutput } from './domain/guidance-session';
 import { MAX_SHOWN_ZOOM, activeLensIndex, lensPresets, nextDragZoom, nextPinchZoom, shownZoomLabel } from './domain/lens';
 import { observationFromValues } from './domain/observation-values';
-import { compositionName, FOLLOWING_PHRASE, FRAMING_NAMES, PHRASES, PICKING_PHRASE, recommendBasis, SIDE_NAMES } from './domain/phrases';
+import { CHOSEN_PHRASE, compositionName, FOLLOWING_PHRASE, FRAMING_NAMES, PHRASES, PICKING_PHRASE, recommendBasis, SIDE_NAMES } from './domain/phrases';
 import type { Photo } from './domain/session';
 import { readTilt, type ScreenRotation } from './domain/tilt';
 import { limbLine } from './domain/pose-limbs';
@@ -217,6 +217,7 @@ export default function CaptureScreen({ recommend, references, active, reading, 
     if (!current || !on) return;
     const tilt = readTilt(gravity.current.x, gravity.current.y, observation.frameAspect, lastRotation.current, gravity.current.z);
     if (tilt.rollDegrees != null) observation.rollDegrees = tilt.rollDegrees;
+    if (tilt.pitchDownDegrees != null) observation.pitchDownDegrees = tilt.pitchDownDegrees;
     observation.shownZoom = pinch.current.zoom / pinch.current.oneX;
     observation.minShownZoom = pinch.current.minZoom / pinch.current.oneX;
     const output = current.update(observation, timestamp * 1000);
@@ -228,7 +229,7 @@ export default function CaptureScreen({ recommend, references, active, reading, 
       setDebugText(m.status === 'no-person' ? '사람 없음' : [
         `크기 ${Math.round(m.scaleRatio * 100)}% (${SCALE_BASIS_NAMES[m.scaleBasis]})`,
         `가로 ${Math.round(m.horizontalOffset * 100)}%`, `세로 ${Math.round(m.verticalOffset * 100)}%`,
-        `기울기 ${m.rollOffset == null ? '-' : `${m.rollOffset.toFixed(1)}도`}`, `포즈 ${m.poseScore == null ? '-' : Math.round(m.poseScore)}`,
+        `기울기 ${m.rollOffset == null ? '-' : `${m.rollOffset.toFixed(1)}도`}`, `내려다봄 ${tilt.pitchDownDegrees == null ? '-' : `${tilt.pitchDownDegrees.toFixed(0)}도`}`, `포즈 ${m.poseScore == null ? '-' : Math.round(m.poseScore)}`,
       ].join(' · '));
     }
   }, []);
@@ -280,9 +281,11 @@ export default function CaptureScreen({ recommend, references, active, reading, 
   async function capture() {
     if (lock.current || !cameraReady || !device) return;
     lock.current = true; setBusy(true); setNotice('');
+    let tilt = readTilt(gravity.current.x, gravity.current.y, null, lastRotation.current, gravity.current.z);
     try {
       const file = await photoOutput.capturePhotoToFile({ flashMode: device.hasFlash ? flash : 'off' }, {
         onWillCapturePhoto: () => {
+          tilt = readTilt(gravity.current.x, gravity.current.y, null, lastRotation.current, gravity.current.z);
           blink.setValue(1);
           Animated.timing(blink, { toValue: 0, duration: 180, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
         },
@@ -291,6 +294,7 @@ export default function CaptureScreen({ recommend, references, active, reading, 
       const uri = file.filePath.startsWith('file://') ? file.filePath : `file://${file.filePath}`;
       // 저장은 기다리지 않고 바로 다음 장을 찍을 수 있게 한다. 실패만 한 줄로 알린다.
       void onCaptured({ id: `scene-${Date.now()}`, uri, width: sideways ? file.height : file.width, height: sideways ? file.width : file.height, selfie: facing === 'front',
+        tilt: { rollDegrees: tilt.rollDegrees, pitchDownDegrees: tilt.pitchDownDegrees },
         ...(recommend && pick && facing === 'back' ? { composition: pick } : {}) })
         .then((problem) => { if (problem) setNotice(problem); });
     } catch { setNotice('촬영하지 못했어요. 잠시 뒤 다시 눌러 주세요.'); }
@@ -433,7 +437,7 @@ export default function CaptureScreen({ recommend, references, active, reading, 
     </Sheet>
 
     {recommend && <Sheet visible={picker} onClose={() => setPicker(false)}>
-      <Text style={s.wishTitle}>{pick ? `지금 구도: ${compositionName(pick)}` : PICKING_PHRASE}</Text>
+      <Text style={s.wishTitle}>{pick ? `지금 구도: ${compositionName(pick)}` : wish.framing || wish.side ? CHOSEN_PHRASE : PICKING_PHRASE}</Text>
       <Choices label="얼마나 나오게" options={FRAMING_IDS.filter((id) => COMPOSITION_TABLE.framings[id])} names={FRAMING_NAMES} chosen={wish.framing} onChoose={(framing) => onSettings({ wish: { ...wish, framing } })} />
       {COMPOSITION_TABLE.sideShift != null && <Choices label="사람 자리" options={SIDES} names={SIDE_NAMES} chosen={wish.side} onChoose={(side) => onSettings({ wish: { ...wish, side } })} />}
       <Text style={s.pickerStatus}>{recommendBasis(COMPOSITION_TABLE.photos)}</Text>
@@ -516,7 +520,7 @@ const s = StyleSheet.create({
   shutter: { alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#6E6E70', backgroundColor: '#333335' }, shutterInner: { backgroundColor: '#FFF', alignItems: 'center', justifyContent: 'center' },
   modes: { backgroundColor: '#141416', paddingHorizontal: 3, flexDirection: 'row', alignItems: 'center' }, modeOff: { flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   modeOn: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#1E2424', borderWidth: 1, borderColor: '#5A5F5F' }, modeText: { color: YELLOW, fontWeight: '500', letterSpacing: 0.4 },
-  sheet: { marginHorizontal: 6, marginBottom: 6, borderRadius: 38, backgroundColor: '#1C1C1EF0', paddingHorizontal: 22, paddingTop: 10 }, handle: { width: 38, height: 5, borderRadius: 3, backgroundColor: '#8E8E93', alignSelf: 'center', marginBottom: 22 },
+  sheet: { marginHorizontal: 6, marginBottom: 6, borderRadius: 38, backgroundColor: '#1C1C1E', paddingHorizontal: 22, paddingTop: 10 }, handle: { width: 38, height: 5, borderRadius: 3, backgroundColor: '#8E8E93', alignSelf: 'center', marginBottom: 22 },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 24 }, tile: { width: '33.333%', alignItems: 'center', gap: 9 }, tileCircle: { width: 66, height: 66, borderRadius: 33, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0000008C' }, tileText: { color: '#FFF', fontSize: 13 },
   center: { alignItems: 'center', justifyContent: 'center' }, wishTitle: { color: '#FFF', fontSize: 20, fontWeight: '700', textAlign: 'center', marginBottom: 20 },
   choices: { marginBottom: 18 }, choicesLabel: { color: '#AEAEB2', fontSize: 14, marginBottom: 9 }, choicesRow: { flexDirection: 'row', gap: 8 },

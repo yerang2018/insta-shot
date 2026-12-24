@@ -1,5 +1,5 @@
 import type { NormalizedBox, PoseAction, PoseJoint } from './pose-comparison.ts';
-import { projectIntoGuide, type Observation, type ProjectedObservation } from './observation.ts';
+import { faceBelowHorizon, projectIntoGuide, type Observation, type ProjectedObservation } from './observation.ts';
 import { lensMatches, type ReferenceLens } from './lens.ts';
 import { compareLimbs, postureOf, type LimbFocus } from './pose-limbs.ts';
 import {
@@ -13,7 +13,7 @@ import {
 
 /** 화면에 띄울 수 있는 안내의 종류. 문장은 phrases.ts에 있다. */
 export type InstructionId = PoseAction | 'no-person' | 'level-tilted-left' | 'level-tilted-right' | 'refocus'
-  | 'switch-lens' | 'feet-cut' | 'head-cut' | 'sit-down' | 'stand-up';
+  | 'switch-lens' | 'feet-cut' | 'head-cut' | 'sit-down' | 'stand-up' | 'lower-phone';
 
 /** 차이가 조금인지 많이인지. 문장을 "살짝"과 "많이"로 나눠 고를 때 쓴다. */
 export type Strength = 'small' | 'large';
@@ -31,6 +31,16 @@ export type GuidanceConfig = {
   offsetToleranceY: number;
   /** 좌우 기울기 허용 오차(도). */
   rollToleranceDegrees: number;
+  /**
+   * 카메라가 이보다 더 내려다보면 폰을 낮추라고 한다(도). 위에서 찍으면 얼굴이 크고 몸이 짧게 나온다.
+   * 예랑님이 별로라고 한 사진 33장 중 20장이 13~57도였고, 인플루언서 사진은 선 사진이 모두 10도 아래, 앉은 사진이 20도 아래였다.
+   * 레퍼런스를 몇 도로 찍었는지는 사진에서 알 수 없어서, 레퍼런스를 따라 찍을 때는 여유를 두고 잡는다.
+   */
+  maxPitchDownDegrees: number;
+  /** 레퍼런스가 앉은 사진이거나 다리가 안 보여 모를 때의 값. 앉은 사람은 낮아서 조금 더 내려다보게 된다. */
+  maxPitchDownSittingDegrees: number;
+  /** 폰을 낮추라는 안내를 끄려면 합격선보다 이만큼 더 세워야 한다(도). */
+  pitchReleaseMargin: number;
   /** false면 포즈는 보지 않는다(안내도 안 하고 초록불도 막지 않는다). 기본은 true. 현장 시험용 스위치. */
   checkPose: boolean;
   /** false면 앉았는지 섰는지가 달라도 말하지 않는다. 추천 구도처럼 따라 할 자세가 없을 때 쓴다. */
@@ -63,6 +73,9 @@ export const DEFAULT_GUIDANCE_CONFIG: GuidanceConfig = {
   offsetToleranceX: 0.06,
   offsetToleranceY: 0.06,
   rollToleranceDegrees: 3,
+  maxPitchDownDegrees: 15,
+  maxPitchDownSittingDegrees: 22,
+  pitchReleaseMargin: 2,
   checkPose: true,
   checkPosture: true,
   minPoseScore: 75,
@@ -100,6 +113,8 @@ export type Measurement =
     verticalBasis: 'torso' | 'shoulders' | 'nose' | 'box';
     /** 양수면 폰이 오른쪽으로 기울었다. 센서 값이 없으면 null. */
     rollOffset: number | null;
+    /** 카메라가 내려다보는 각도가 합격선을 얼마나 넘었는지(도). 음수면 괜찮다. 센서 값이 없거나 레퍼런스도 위에서 찍은 사진이면 null. */
+    pitchExcess: number | null;
     /** 사람이 흐린 정도(0~1). 못 쟀으면 null. */
     blur: number | null;
     /** 포즈가 닮은 정도(0~100). 믿을 만큼 잴 수 없으면 null. */
@@ -324,6 +339,34 @@ function rooms(recipe: Recipe, live: Landmarks, person: NormalizedBox, confidenc
   };
 }
 
+/**
+ * 위에서 내려다본 사진은 머리가 몸통에 비해 크다. 코에서 머리 끝까지가 몸통 길이의 몇 배인지가 이보다 크면 레퍼런스도 위에서 찍은 것으로 본다.
+ * 인플루언서 사진은 가운데 값이 0.35이고 열에 아홉이 0.42 아래였다. 그런 레퍼런스에서는 폰을 낮추라고 하지 않는다.
+ */
+const TOP_VIEW_HEAD = 0.5;
+function looksShotFromAbove(recipe: Recipe): boolean {
+  if (recipe.torsoLength == null || recipe.noseY == null || recipe.subject.y <= 0.005) return false;
+  return (recipe.noseY - recipe.subject.y) / recipe.torsoLength > TOP_VIEW_HEAD;
+}
+
+/** 폰이 얼굴보다 이만큼(도) 높으면 앉았는지 섰는지 다리로 가릴 수 없다. */
+const HIGH_VIEW_DEGREES = 8;
+
+function pitchExcess(recipe: Recipe, pitchDown: number | undefined, posture: ReturnType<typeof postureOf>, config: GuidanceConfig): number | null {
+  if (pitchDown == null || !Number.isFinite(pitchDown)) return null;
+  if (recipe.maxPitchDownDegrees != null) return pitchDown - recipe.maxPitchDownDegrees;
+  if (looksShotFromAbove(recipe)) return null;
+  return pitchDown - (posture === 'standing' ? config.maxPitchDownDegrees : config.maxPitchDownSittingDegrees);
+}
+
+/** 지금 배율이 안 맞을 때 바꿔야 할 렌즈. 레퍼런스의 렌즈를 모르면 말하지 않는다. */
+function wantedLens(recipe: Recipe, shownZoom: number | undefined, minShownZoom: number | undefined): ReferenceLens | null {
+  if (shownZoom == null) return null;
+  if (recipe.avoidUltraWide && lensMatches(0.5, shownZoom)) return 1;
+  if (recipe.lens == null || lensMatches(recipe.lens, shownZoom)) return null;
+  return recipe.lens !== 0.5 || (minShownZoom ?? 1) < 0.75 ? recipe.lens : null;
+}
+
 /** 레시피와 지금 화면의 차이를 항목별로 잰다. AI가 아니라 단순 계산이다. */
 export function measure(
   recipe: Recipe,
@@ -348,7 +391,9 @@ export function measure(
   const poseLimbs = limbs.status === 'compared' ? limbs.limbs : [];
   const wanted = postureOf(recipe.landmarks, recipe.aspect);
   const shown = postureOf(live.landmarks, recipe.aspect);
-  const postureGoal = config.checkPosture && wanted === 'sitting' && shown === 'standing' ? 'sit' : null;
+  // 앉은 사람을 높은 데서 내려다보면 무릎이 내려가 보여 선 것처럼 읽힌다. 이미 앉은 사람에게 "앉아 주세요"라고 하지 않는다.
+  const fromHigh = (faceBelowHorizon(observation) ?? 0) > HIGH_VIEW_DEGREES;
+  const postureGoal = config.checkPosture && wanted === 'sitting' && shown === 'standing' && !fromHigh ? 'sit' : null;
 
   return {
     status: 'measured',
@@ -358,6 +403,7 @@ export function measure(
     verticalOffset: position.y,
     verticalBasis: position.verticalBasis,
     rollOffset,
+    pitchExcess: pitchExcess(recipe, live.pitchDownDegrees, wanted, config),
     blur: live.blur ?? null,
     poseScore,
     poseFocus,
@@ -365,8 +411,7 @@ export function measure(
     crop: liveCrop,
     cropGoal: cropDifference(recipe, liveCrop, live.landmarks, live.person),
     ...rooms(recipe, live.allLandmarks, live.fullPerson ?? live.person, confidence),
-    lens: recipe.lens != null && live.shownZoom != null && !lensMatches(recipe.lens, live.shownZoom)
-      && (recipe.lens !== 0.5 || (live.minShownZoom ?? 1) < 0.75) ? recipe.lens : null,
+    lens: wantedLens(recipe, live.shownZoom, live.minShownZoom),
     postureGoal,
   };
 }
@@ -391,7 +436,7 @@ export function poseIsOff(
 
 /**
  * 차이 중에서 지금 말할 한 가지를 고른다.
- * 순서는 렌즈, 거리, 좌우, 위아래, 잘린 발과 머리, 기울기, 포즈, 초점이다. 큰 것부터 맞춰야 뒤의 안내가 의미가 있다.
+ * 순서는 렌즈, 앉기, 거리, 좌우, 폰 높이, 위아래, 잘린 발과 머리, 기울기, 포즈, 초점이다. 큰 것부터 맞춰야 뒤의 안내가 의미가 있다.
  * active는 지금 화면에 떠 있는 안내다. 떠 있는 안내는 조금 더 깐깐한 선을 넘어야 꺼진다(완충).
  */
 export function chooseInstruction(
@@ -415,6 +460,11 @@ export function chooseInstruction(
   // 앉은 사진에 서서 찍으면(또는 그 반대) 키가 달라져서 거리와 위치 안내가 모두 엉뚱해진다. 그래서 먼저 말한다.
   if (measurement.postureGoal) return { instruction: measurement.postureGoal === 'sit' ? 'sit-down' : 'stand-up', strength: 'small' };
 
+  // 많이 내려다보면 몸이 짧아 보여서 크기를 재는 자도 틀어진다. 그때는 거리보다 폰 높이를 먼저 말한다.
+  const tooHigh = measurement.pitchExcess != null && measurement.pitchExcess > (active === 'lower-phone' ? -config.pitchReleaseMargin : 0);
+  const farTooHigh = tooHigh && (active === 'lower-phone' || measurement.pitchExcess! > STEEP_EXCESS);
+  if (farTooHigh && measurement.verticalOffset >= -limit(config.offsetToleranceY, 'tilt-camera-up')) return { instruction: 'lower-phone', strength: 'small' };
+
   const scale = measurement.scaleRatio - 1;
   if (scale < -limit(config.scaleTolerance, 'move-closer')) return pick('move-closer', scale, config.scaleTolerance);
   if (scale > limit(config.scaleTolerance, 'move-back')) return pick('move-back', scale, config.scaleTolerance);
@@ -435,6 +485,10 @@ export function chooseInstruction(
   const shift = Math.abs(vertical) - config.offsetToleranceY * config.releaseFactor;
   const room = vertical < 0 ? measurement.footRoom : measurement.headRoom;
   if (Math.abs(vertical) > config.offsetToleranceY && room != null && room - shift < CUT_ROOM) return { instruction: 'move-back', strength: 'small' };
+  // 너무 위에서 내려다보면 얼굴이 크고 몸이 짧게 나온다. 카메라를 위로 들면 풀리는 자리면 그 말을 먼저 하고, 아니면 폰을 낮추라고 한다.
+  if (tooHigh && vertical >= -limit(config.offsetToleranceY, 'tilt-camera-up')) {
+    return { instruction: 'lower-phone', strength: 'small' };
+  }
   if (vertical > limit(config.offsetToleranceY, 'tilt-camera-down')) {
     return pick('tilt-camera-down', vertical, config.offsetToleranceY);
   }
@@ -474,6 +528,12 @@ export function chooseInstruction(
   return { instruction: 'hold', strength: 'small' };
 }
 
+/** 합격선을 이만큼(도) 넘게 내려다보면 거리보다 폰 높이를 먼저 말한다. */
+const STEEP_EXCESS = 8;
+
+/** 일치도에서 내려다본 각도를 셀 때 한 칸으로 보는 크기(도). */
+const PITCH_STEP = 5;
+
 /** 화면에 보여 줄 일치도(0~100). 합격 판정에는 쓰지 않고 보여 주기만 한다. */
 export function matchPercent(
   measurement: Measurement,
@@ -487,6 +547,7 @@ export function matchPercent(
     error(measurement.verticalOffset, config.offsetToleranceY),
   ];
   if (measurement.rollOffset != null) errors.push(error(measurement.rollOffset, config.rollToleranceDegrees));
+  if (measurement.pitchExcess != null) errors.push(error(Math.max(0, measurement.pitchExcess), PITCH_STEP));
 
   const worst = Math.max(...errors);
   const mean = errors.reduce((sum, value) => sum + value, 0) / errors.length;

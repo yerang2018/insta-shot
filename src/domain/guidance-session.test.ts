@@ -325,3 +325,17 @@ test('어두워서 초점 안내가 5초 넘게 이어지면 더는 초록불을
   feed(session, { ...SHIFTED_RIGHT, blur: 0.77 }, 7100, 8000);
   assert.equal(feed(session, blurry, 8100, 9500).at(-1)!.instruction, 'refocus');
 });
+
+test('"앉아 주세요"를 10초 말해도 그대로면 그만 말하고 나머지를 맞춘다', () => {
+  const sitting = { ...STANDING, leftKnee: { x: 0.38, y: 0.53 }, rightKnee: { x: 0.62, y: 0.53 } };
+  const box = { x: 0.3, y: 0.1, width: 0.4, height: 0.8 };
+  const made = buildRecipe(fakeObservation({ box, pose: sitting }));
+  assert.ok(made.ok);
+  if (!made.ok) return;
+  const session = createGuidanceSession(made.recipe, { ...DEFAULT_GUIDANCE_CONFIG, checkPose: false });
+  const said = new Map<number, string>();
+  for (let at = 0; at <= 14000; at += 100) said.set(at, session.update(fakeObservation({ box }), at).instruction);
+  assert.equal(said.get(3000), 'sit-down');
+  assert.equal(said.get(9000), 'sit-down');
+  assert.equal(said.get(12000), 'hold');
+});

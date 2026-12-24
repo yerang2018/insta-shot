@@ -320,11 +320,26 @@ export type Posture = 'sitting' | 'standing';
 export const SITTING_DROP = 0.3;
 /** 이보다 많이 내려가 있으면 서 있는 것으로 본다. 사이 값은 모른다고 한다. */
 export const STANDING_DROP = 0.45;
+/**
+ * 카메라를 보고 의자에 앉은 사람을 위에서 보면 무릎이 많이 내려가 보여 선 것처럼 읽힌다. 그런데 허벅지는 앞으로 뻗어 짧아 보이고 정강이는 그대로라서,
+ * 정강이가 허벅지보다 이만큼 길면 섰다고 하지 않는다(의자 사진 7060, 7062는 1.3~2.2배, 선 사진은 모두 1.2배 아래).
+ */
+const FOLDED_SHIN = 1.25;
 /** 앉은 사진은 골반과 무릎이 겹쳐 흐리게 잡힌다. 그래서 다른 비교보다 낮은 자신감까지 쓴다. */
 const POSTURE_CONFIDENCE = 0.15;
 
 /** 앉았다고 하려면 앉은 쪽 무릎 중 하나는 이만큼 또렷해야 한다. 흐린 무릎 점은 손이나 계단 모서리를 잡기도 한다. */
 const SITTING_KNEE_CONFIDENCE = 0.2;
+
+const isFolded = (hipY: number, kneeY: number, ankleY: number) => ankleY - kneeY > FOLDED_SHIN * (kneeY - hipY);
+
+/** 카메라를 보고 의자에 앉은 것으로 보이는지. 두 다리가 다 보이고 둘 다 정강이가 허벅지보다 훨씬 길 때만 그렇다고 한다. */
+export function looksSeatedFacing(landmarks: Landmarks): boolean {
+  return (['left', 'right'] as const).every((side) => {
+    const legs = [landmarks[`${side}Hip`], landmarks[`${side}Knee`], landmarks[`${side}Ankle`]];
+    return legs.every((point) => point != null && point.confidence >= POSTURE_CONFIDENCE) && isFolded(legs[0]!.y, legs[1]!.y, legs[2]!.y);
+  });
+}
 
 /**
  * 앉았는지 섰는지. 어깨, 골반, 무릎이 보이는 쪽마다 "무릎이 골반 아래로 얼마나 내려갔는지 ÷ 몸통 길이"를 잰다.
@@ -339,7 +354,9 @@ export function postureOf(landmarks: Landmarks, aspect: number): Posture | null 
     const torso = Math.hypot((hip.x - shoulder.x) * aspect, hip.y - shoulder.y);
     if (torso <= 0.01) continue;
     const drop = (knee.y - hip.y) / torso;
-    sides.push({ posture: drop < SITTING_DROP ? 'sitting' : drop > STANDING_DROP ? 'standing' : null, knee: knee.confidence });
+    const ankle = landmarks[`${side}Ankle`];
+    const folded = ankle != null && ankle.confidence >= POSTURE_CONFIDENCE && isFolded(hip.y, knee.y, ankle.y);
+    sides.push({ posture: drop < SITTING_DROP ? 'sitting' : drop > STANDING_DROP && !folded ? 'standing' : null, knee: knee.confidence });
   }
   const found = new Set(sides.map((side) => side.posture));
   if (found.size !== 1) return null;

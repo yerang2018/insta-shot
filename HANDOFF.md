@@ -2,6 +2,31 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-25 03:57: learned from 예랑님's 33 disliked photos (Claude, in the cloud)
+
+예랑님 sent a folder of photos they dislike and asked for guidance that keeps new photos from coming out like those. The photos and their readings are not committed. iPhone originals store the gravity sensor values, so the angle of each disliked photo is exact; location data was not read.
+
+What the photos showed:
+- The camera looks down by 13 to 57 degrees in 20 of 33; the other 13 are at 9 degrees or less. The influencer photos carry no sensor data, so their angle was estimated from converging vertical building lines (median error about 3 degrees on the disliked photos that do have sensor data): standing ones all under 10, sitting ones under 20.
+- 10 of 33 are tilted sideways by 3 degrees or more, so the existing 3-degree limit stays.
+- All 7 ultra-wide (0.5x) ones are close-ups that also look down 24 degrees or more.
+- Several have the person slightly lower than the influencer photos do, with empty space above.
+- Not usable as a rule: face brightness overlaps between liked and disliked photos, including night ones. A phone or hand over the face and closed eyes are not detected.
+
+What changed (DESIGN.md 6 and 12-1):
+- New angle measurement (`pitchDownDegrees`) and the sentence "위에서 찍혀요, 폰을 낮춰요". It blocks the green light. Limits: reference mode 15 (standing) and 22 (sitting or unknown), recommendation mode 11 and 20. Silent when the reference itself looks shot from above.
+- Recommendation mode: asks for 1x when the 0.5x lens is on; vertical tolerance 6% to 4.5%.
+- Someone sitting, seen from a standing height, read as standing, so the app kept saying "앉아 주세요" to a person already sitting. It now uses the angle and the thigh-to-shin ratio, and gives up on that sentence after 10 seconds.
+- The tilt at the shutter is kept with the shot, and the review can say "위에서 내려다보고 찍어 얼굴이 커 보여요" or "사진이 8도 기울었어요".
+
+Checked: 242 tests, typecheck. With the Apple Vision readings, the recommendation mode says something is off in 32 of the 33 disliked photos (31 before); the one it still accepts has a phone in front of the face. The first complaint is only part of it: before this change nobody was ever told that the phone was too high, so fixing distance and position still ended in a green light from above, which is what the simulation below measures. A simulated photographer in 3D space (person 155 to 175 cm, phone starting at 1.3 to 1.7 m, 200 to 300 runs each): angle at the green light, standing, median 14 to 7 degrees and maximum 33 to 15 in the reference mode, 10 to 2 and 27 to 11 in the recommendation mode. Sitting subject in the reference mode: green reached in 62 of 200 before, 295 of 300 now. Reaching green takes longer because the phone has to come down: standing reference 6 to 11 s, sitting about 12 to 15 s. The earlier 2D simulation is unchanged (861/864 and 855/864). Both modes and the review were walked through on screen in a browser with a stand-in camera and tilt sensor.
+
+Not checked: the angle rule has not run on a phone or with a real person.
+
+## 2026-12-25 03:43: composition table from Apple Vision only (Claude, in the cloud)
+
+The 8 sitting photos that had been read with MediaPipe were replaced with Apple Vision readings from the Mac; the table was regenerated (34 photos). Only the sitting framing and the side shift moved, by up to 0.02 of the photo height. Simulation after the change (24 runs per photo): reference 861/864 green, recommendation 851/864. Leaving each photo out of its own table, 18 of 34 influencer photos are already good and 1 of 22 ordinary portraits. A person on a chair facing the camera reads as standing (7060, 7062), so the automatic pick treats them as standing; choosing "앉은 모습" by hand works.
+
 ## 2026-12-25 03:40: winter coats in the recommendation mode (Claude, in the cloud)
 
 Simulated people whose hips, knees and elbows are hidden by a long coat (outline 15% wider). The reference mode held up (215 of 216 green). The recommendation mode compared the coat's outline with the average outline in the table, so some greens were far too close. For table-made recipes guidance.ts now uses shoulder width or head-to-shoulder height, whichever is larger (turning narrows the shoulders, bowing the head shortens the neck), before falling back to the outline. Coat runs: green 206 to 213 of 216, wrong size at green 42 to 28. Normal clothes: wrong size 54 to 38 of 864. Recipes from a reference photo are measured exactly as before. Also simulated: back view, one side hidden, outline only, and holding the phone sideways (99% green in both modes). 230 tests pass; the new test fails without the change. Simulation only, no real coat.

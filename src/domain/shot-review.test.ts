@@ -5,7 +5,7 @@ import { parseObservation } from './answer-sheet.ts';
 import type { NormalizedBox } from './pose-comparison.ts';
 import { reviewTextFor, REVIEW_HEADLINES } from './phrases.ts';
 import { buildRecipe, type Recipe } from './recipe.ts';
-import { rankShots, reviewShot, wholeFrame } from './shot-review.ts';
+import { rankShots, reviewShot, withTilt, wholeFrame } from './shot-review.ts';
 import { ARMS_UP, fakeObservation } from './test-observations.ts';
 
 const REF_BOX: NormalizedBox = { x: 0.3, y: 0.1, width: 0.4, height: 0.8 };
@@ -102,4 +102,18 @@ test('눈이 밤하늘을 띠로 보고 빼고 읽었어도 사진 전체를 기
   assert.ok(review.status === 'reviewed' && review.level === 'match');
   // 띠를 빼지 않은 사진은 그대로 둔다.
   assert.equal(wholeFrame(whole), whole);
+});
+
+test('찍을 때 적어 둔 기울기로, 위에서 찍은 사진과 기운 사진을 알려 준다', () => {
+  const shot = fakeObservation({ box: REF_BOX });
+  const points = (tilt: Parameters<typeof withTilt>[1]) => {
+    const review = reviewShot(recipe, withTilt(shot, tilt));
+    return review.status === 'reviewed' ? review.findings.map((item) => item.point) : null;
+  };
+  assert.deepEqual(points(undefined), []);
+  assert.deepEqual(points({ rollDegrees: 1, pitchDownDegrees: 6 }), []);
+  assert.deepEqual(points({ rollDegrees: null, pitchDownDegrees: 25 }), ['shot-from-above']);
+  assert.deepEqual(points({ rollDegrees: -8, pitchDownDegrees: 0 }), ['tilted']);
+  const text = reviewTextFor(reviewShot(recipe, withTilt(shot, { rollDegrees: -8, pitchDownDegrees: 0 })));
+  assert.equal(text.points[0], '사진이 8도 기울었어요');
 });

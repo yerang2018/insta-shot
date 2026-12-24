@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { comparePoses } from './pose-comparison.ts';
-import { compareLimbs, limbLine, postureOf } from './pose-limbs.ts';
+import { compareLimbs, limbLine, looksSeatedFacing, postureOf } from './pose-limbs.ts';
 import { ARMS_UP, fakeObservation, STANDING } from './test-observations.ts';
 
 const BOX = { x: 0.3, y: 0.1, width: 0.4, height: 0.8 };
@@ -277,4 +277,15 @@ test('두 다리의 판정이 다르거나 앉았다는 무릎이 흐리면 모�
   faint.leftKnee = { ...faint.leftKnee!, confidence: 0.17 };
   faint.rightKnee = { ...faint.rightKnee!, confidence: 0.17 };
   assert.equal(postureOf(faint, 0.75), null);
+});
+
+test('정면으로 의자에 앉은 사람(짧아 보이는 허벅지, 긴 정강이)은 섰다고 하지 않는다', () => {
+  const landmarks = { ...standing.landmarks };
+  for (const side of ['left', 'right'] as const) {
+    const hip = landmarks[`${side}Hip`]!, ankle = landmarks[`${side}Ankle`]!;
+    landmarks[`${side}Knee`] = { ...landmarks[`${side}Knee`]!, y: hip.y + 0.42 * (ankle.y - hip.y) };
+  }
+  assert.equal(postureOf(landmarks, 0.75), null);
+  assert.equal(looksSeatedFacing(landmarks), true);
+  assert.equal(looksSeatedFacing(standing.landmarks), false);
 });

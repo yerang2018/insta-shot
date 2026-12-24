@@ -21,6 +21,8 @@ export type Photo = {
   selfie?: boolean;
   /** 추천 구도를 따라 찍은 사진이면 그때의 구도. 찍은 뒤 평가할 때 쓴다. */
   composition?: CompositionPick;
+  /** 셔터를 누른 순간의 기울기 센서 값(도). 사진만 보고는 알 수 없어서 적어 둔다. 좌우로 기운 각도와 아래로 내려다본 각도. */
+  tilt?: { rollDegrees: number | null; pitchDownDegrees: number | null };
 };
 
 export type Stage = 'references' | 'check' | 'camera' | 'review';
