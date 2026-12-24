@@ -2,6 +2,10 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-25 04:05: 3540159 installed on the iPhone 13 (Claude, on the Mac)
+
+Release build with the JS bundled, installed over the previous app so references and settings stay. It launched and was still running 30 seconds later. Typecheck, 243 tests, and the reference sets (51 of 54) were rerun on the same commit. No photo was taken, and the guidance has not been seen on a real person yet. Builds are kept on the Mac: `~/Developer/insta-shot-prebuilt-3540159` (current) and `~/Developer/insta-shot-backup-54308a8` (the version before tonight, for going back).
+
 ## 2026-12-25 03:59: phone angle with winter coats (Claude, in the cloud)
 
 Simulated a tall photographer (phone starting at 1.5 to 1.75 m) and someone in a long coat whose hips, knees and elbows are read faintly. In the reference mode the posture was then unknown, the loose sitting limit applied, and the green light still came on at up to 22 degrees. A tall, narrow outline now counts as standing, and a truly unknown posture uses the middle of the two limits. Coat runs in the reference mode, 300 runs: angle at green median 14.5 to 7.8, maximum 21.8 to 15.2, all reached green. Without a coat nothing got worse (300/300 standing, 296/300 sitting). 243 tests pass. Simulation only, not a real coat.
