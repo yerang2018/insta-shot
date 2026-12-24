@@ -311,5 +311,6 @@ test('앉은 레퍼런스에 서서 찍으면 포즈 안내를 꺼도 앉으라�
   assert.equal(standingShot.instruction, 'sit-down');
   assert.equal(phraseFor('sit-down'), '사진처럼 앉아 주세요');
   assert.equal(evaluateOnce(made.recipe, sit(fakeObservation({ box: REF_BOX })), off).instruction, 'hold');
-  assert.equal(evaluateOnce(recipe, sit(fakeObservation({ box: REF_BOX })), off).instruction, 'stand-up');
+  // 반대(선 레퍼런스에 앉은 사람)는 말하지 않는다. 정면으로 의자에 앉은 사진이 선 것처럼 읽히기 때문이다.
+  assert.notEqual(evaluateOnce(recipe, sit(fakeObservation({ box: REF_BOX })), off).instruction, 'stand-up');
 });

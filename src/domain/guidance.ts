@@ -118,7 +118,10 @@ export type Measurement =
     headRoom: number | null;
     /** 바꿔야 할 렌즈 배율. 이미 맞거나 레퍼런스의 렌즈를 모르면 null. */
     lens: ReferenceLens | null;
-    /** 레퍼런스는 앉았는데 서 있으면 'sit', 그 반대면 'stand'. 같거나 모르면 null. 포즈 안내를 꺼도 본다. */
+    /**
+     * 레퍼런스는 앉았는데 서 있으면 'sit'. 같거나 모르면 null. 포즈 안내를 꺼도 본다.
+     * 'stand'는 지금 쓰지 않는다: 카메라를 보고 의자에 앉은 사진은 허벅지가 아래로 뻗어 선 것처럼 읽혀서(캡처 7060, 7062) 앉아 있는 사람에게 "서 주세요"라고 할 수 있다.
+     */
     postureGoal: 'sit' | 'stand' | null;
   };
 
@@ -345,7 +348,7 @@ export function measure(
   const poseLimbs = limbs.status === 'compared' ? limbs.limbs : [];
   const wanted = postureOf(recipe.landmarks, recipe.aspect);
   const shown = postureOf(live.landmarks, recipe.aspect);
-  const postureGoal = config.checkPosture && wanted && shown && wanted !== shown ? (wanted === 'sitting' ? 'sit' : 'stand') : null;
+  const postureGoal = config.checkPosture && wanted === 'sitting' && shown === 'standing' ? 'sit' : null;
 
   return {
     status: 'measured',

@@ -24,6 +24,10 @@ Simulated a photographer who does only what the app says (reacts 0.5 s late, kee
 
 Measured joint noise on the 02:00 recordings (Mac tool) is 0.1 to 0.9% of torso length for clear joints; the simulation used about 3%, so it is harsher than those recordings. This is a simulation: real walking behaviour has not been checked on a phone.
 
+## 2026-12-25 05:45: 9 sitting captures; "서 주세요" turned off (Claude, on the Mac)
+
+예랑님 sent 9 sitting captures (IMG_7059 to 7068, not committed). All crop correctly. Sitting reads as sitting on 7059, 7064 to 7067 (floor, stairs, ledge, side views); 7063 and 7068 unknown; 7060 and 7062 (on a chair, facing the camera) read as standing because the thighs point down in the picture. So the posture rule now only says "사진처럼 앉아 주세요" (reference sitting, person clearly standing) and never "사진처럼 서 주세요", which could hit someone already sitting. Tried and dropped: calling a pose full-body when the person box ends above the bottom edge (fixes 7034, 7035, 7043, 7045 crop kinds) broke the real-photo grading (feet-cut on a look-alike), so crop kind is unchanged.
+
 ## 2026-12-25 05:30: focus check gives up in the dark; saved references checked (Claude, on the Mac)
 
 The focus check blocks the green light last. In a dark evening scene the blur value may never pass even after tapping to focus. guidance-session.ts now stops blocking once "초점이 흐려요" has lasted 5 s with everything else right, until the composition changes again. Darkened and noised test photos (8 photos, 3 darkness levels) all stayed under the blur line (0.13 to 0.36 against 0.52), so this is a safety net, not something the simulation triggered. 214 tests pass.
