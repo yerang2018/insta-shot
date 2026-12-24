@@ -1,7 +1,7 @@
 import type { NormalizedBox, PoseAction, PoseJoint } from './pose-comparison.ts';
 import { projectIntoGuide, type Observation, type ProjectedObservation } from './observation.ts';
 import { lensMatches, type ReferenceLens } from './lens.ts';
-import { compareLimbs, type LimbFocus } from './pose-limbs.ts';
+import { compareLimbs, postureOf, type LimbFocus } from './pose-limbs.ts';
 import {
   classifyCrop,
   confidentPoint,
@@ -13,7 +13,7 @@ import {
 
 /** 화면에 띄울 수 있는 안내의 종류. 문장은 phrases.ts에 있다. */
 export type InstructionId = PoseAction | 'no-person' | 'level-tilted-left' | 'level-tilted-right' | 'refocus'
-  | 'switch-lens' | 'feet-cut' | 'head-cut';
+  | 'switch-lens' | 'feet-cut' | 'head-cut' | 'sit-down' | 'stand-up';
 
 /** 차이가 조금인지 많이인지. 문장을 "살짝"과 "많이"로 나눠 고를 때 쓴다. */
 export type Strength = 'small' | 'large';
@@ -115,6 +115,8 @@ export type Measurement =
     headRoom: number | null;
     /** 바꿔야 할 렌즈 배율. 이미 맞거나 레퍼런스의 렌즈를 모르면 null. */
     lens: ReferenceLens | null;
+    /** 레퍼런스는 앉았는데 서 있으면 'sit', 그 반대면 'stand'. 같거나 모르면 null. 포즈 안내를 꺼도 본다. */
+    postureGoal: 'sit' | 'stand' | null;
   };
 
 export type Choice = { instruction: InstructionId; strength: Strength };
@@ -321,6 +323,9 @@ export function measure(
   const poseScore = limbs.status === 'compared' ? limbs.score : null;
   const poseFocus = limbs.status === 'compared' ? limbs.worst : null;
   const poseLimbs = limbs.status === 'compared' ? limbs.limbs : [];
+  const wanted = postureOf(recipe.landmarks, recipe.aspect);
+  const shown = postureOf(live.landmarks, recipe.aspect);
+  const postureGoal = wanted && shown && wanted !== shown ? (wanted === 'sitting' ? 'sit' : 'stand') : null;
 
   return {
     status: 'measured',
@@ -339,6 +344,7 @@ export function measure(
     ...rooms(recipe, live.allLandmarks, live.fullPerson ?? live.person, confidence),
     lens: recipe.lens != null && live.shownZoom != null && !lensMatches(recipe.lens, live.shownZoom)
       && (recipe.lens !== 0.5 || (live.minShownZoom ?? 1) < 0.75) ? recipe.lens : null,
+    postureGoal,
   };
 }
 
@@ -382,6 +388,9 @@ export function chooseInstruction(
 
   // 렌즈를 바꾸면 사람 크기가 크게 달라진다. 그래서 거리보다 먼저 말한다.
   if (measurement.lens != null) return { instruction: 'switch-lens', strength: 'small' };
+
+  // 앉은 사진에 서서 찍으면(또는 그 반대) 키가 달라져서 거리와 위치 안내가 모두 엉뚱해진다. 그래서 먼저 말한다.
+  if (measurement.postureGoal) return { instruction: measurement.postureGoal === 'sit' ? 'sit-down' : 'stand-up', strength: 'small' };
 
   const scale = measurement.scaleRatio - 1;
   if (scale < -limit(config.scaleTolerance, 'move-closer')) return pick('move-closer', scale, config.scaleTolerance);

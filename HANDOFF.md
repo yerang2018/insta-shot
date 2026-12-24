@@ -2,9 +2,14 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-25 04:50: sitting references (Claude, on the Mac)
+
+A sitting or squatting reference used to get odd limb-angle phrases, and with the pose switch off a standing person could turn the light green. `postureOf` (pose-limbs.ts) now compares how far the knees sit below the hips, divided by torso length: under 0.3 is sitting, over 0.45 standing (test photos: squat about 0, standing 0.5 to 1.1), otherwise unknown. When the reference and the live person differ, the guidance says "사진처럼 앉아 주세요" or "사진처럼 서 주세요" before anything else, even with pose guidance off, so no green light. Test sets still 51/54; replaying the standing recording against 예랑님's squatting capture with pose off gives 0% green (before: could pass). 212 tests pass. Not tried with a real sitting person.
+
 ## 2026-12-25 04:30: stick with the subject through passers-by (Claude, on the Mac)
 
 The live subject used to jump to anyone who looked twice as large (a passer-by close to the camera). Now the reader keeps the previous subject while it is at least 15% of the largest person, and SubjectTracker (PoseReader.swift, shared by the app and the Mac tool) only hands over after a much larger person has stayed for 3 seconds. `npm run read-photos -- <folder> --sequence 10` reads a folder as a 10 fps sequence the same way. Mock sequences: a 0.6 s passer-by never took over (28/28 frames stayed on the subject); a large person staying 3 s still did not take over within 3 s. Single-photo readings unchanged (9 photos byte-identical). Simulator build passes; not tried with real crowds.
+
 ## 2026-12-25 03:04: field robustness (Claude, in the cloud)
 
 예랑님 asked for an overnight pass to make the app usable outdoors. This part covers the app around the guidance; the reader and the guidance rules were not touched.

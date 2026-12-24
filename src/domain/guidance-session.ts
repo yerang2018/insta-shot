@@ -208,6 +208,7 @@ export function createGuidanceSession(
       footRoom: blendOptional(previous.footRoom, raw.footRoom),
       headRoom: blendOptional(previous.headRoom, raw.headRoom),
       lens: raw.lens,
+      postureGoal: raw.postureGoal,
     };
   }
 

@@ -27,6 +27,8 @@ export const PHRASES: Record<InstructionId, string> = {
   'switch-lens': '배율을 바꿔요',
   'feet-cut': '발이 잘려요, 카메라를 아래로',
   'head-cut': '머리가 잘려요, 카메라를 위로',
+  'sit-down': '사진처럼 앉아 주세요',
+  'stand-up': '사진처럼 서 주세요',
   hold: '좋아요, 지금 찍어요',
 };
 

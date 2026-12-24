@@ -296,3 +296,20 @@ test('사람 틀만 있을 때 머리가 비교 틀 위로 나가면 카메라�
   assert.equal(headAtTop.measurement.status === 'measured' && headAtTop.measurement.verticalBasis, 'box');
   assert.equal(headAtTop.instruction, 'tilt-camera-up');
 });
+
+test('앉은 레퍼런스에 서서 찍으면 포즈 안내를 꺼도 앉으라고 하고 초록불을 켜지 않는다', () => {
+  const sit = (observation: ReturnType<typeof fakeObservation>) => {
+    const landmarks = { ...observation.landmarks };
+    for (const side of ['left', 'right'] as const) landmarks[`${side}Knee`] = { ...landmarks[`${side}Knee`]!, y: landmarks[`${side}Hip`]!.y + 0.01 };
+    return { ...observation, landmarks };
+  };
+  const made = buildRecipe(sit(fakeObservation({ box: REF_BOX })));
+  assert.ok(made.ok);
+  if (!made.ok) return;
+  const off = { ...DEFAULT_GUIDANCE_CONFIG, checkPose: false };
+  const standingShot = evaluateOnce(made.recipe, fakeObservation({ box: REF_BOX }), off);
+  assert.equal(standingShot.instruction, 'sit-down');
+  assert.equal(phraseFor('sit-down'), '사진처럼 앉아 주세요');
+  assert.equal(evaluateOnce(made.recipe, sit(fakeObservation({ box: REF_BOX })), off).instruction, 'hold');
+  assert.equal(evaluateOnce(recipe, sit(fakeObservation({ box: REF_BOX })), off).instruction, 'stand-up');
+});

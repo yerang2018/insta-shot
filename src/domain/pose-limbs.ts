@@ -313,3 +313,29 @@ export function compareLimbs(
     limbs: differences,
   };
 }
+
+export type Posture = 'sitting' | 'standing';
+
+/** 무릎이 골반보다 몸통 길이의 이 비율보다 덜 내려가 있으면 앉거나 쪼그린 것으로 본다. 시험 사진: 쪼그림 0 안팎, 선 사람 0.5~1.1. */
+export const SITTING_DROP = 0.3;
+/** 이보다 많이 내려가 있으면 서 있는 것으로 본다. 사이 값은 모른다고 한다. */
+export const STANDING_DROP = 0.45;
+/** 앉은 사진은 골반과 무릎이 겹쳐 흐리게 잡힌다. 그래서 다른 비교보다 낮은 자신감까지 쓴다. */
+const POSTURE_CONFIDENCE = 0.15;
+
+/**
+ * 앉았는지 섰는지. 어깨, 골반, 무릎이 보이는 쪽마다 "무릎이 골반 아래로 얼마나 내려갔는지 ÷ 몸통 길이"를 재서 평균을 본다.
+ * 무릎이 안 보이거나(가슴 위 사진) 사이 값이면 null.
+ */
+export function postureOf(landmarks: Landmarks, aspect: number): Posture | null {
+  const drops: number[] = [];
+  for (const side of ['left', 'right'] as const) {
+    const shoulder = landmarks[`${side}Shoulder`], hip = landmarks[`${side}Hip`], knee = landmarks[`${side}Knee`];
+    if (!shoulder || !hip || !knee || [shoulder, hip, knee].some((point) => point.confidence < POSTURE_CONFIDENCE)) continue;
+    const torso = Math.hypot((hip.x - shoulder.x) * aspect, hip.y - shoulder.y);
+    if (torso > 0.01) drops.push((knee.y - hip.y) / torso);
+  }
+  if (!drops.length) return null;
+  const drop = drops.reduce((sum, value) => sum + value, 0) / drops.length;
+  return drop < SITTING_DROP ? 'sitting' : drop > STANDING_DROP ? 'standing' : null;
+}

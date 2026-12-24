@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { comparePoses } from './pose-comparison.ts';
-import { compareLimbs, limbLine } from './pose-limbs.ts';
+import { compareLimbs, limbLine, postureOf } from './pose-limbs.ts';
 import { ARMS_UP, fakeObservation, STANDING } from './test-observations.ts';
 
 const BOX = { x: 0.3, y: 0.1, width: 0.4, height: 0.8 };
@@ -247,4 +247,24 @@ test('팔이 꺾인 방향은 같아도 손 높이가 다르면 손을 올리라
   // 손 높이가 같으면 손 높이 때문에 깎이지 않는다.
   const same = compareLimbs(reference, reference, 1);
   assert.equal(same.status === 'compared' ? same.score : null, 100);
+});
+
+/** 무릎을 골반 높이로 올려 앉은 자세를 만든다. */
+function seated(observation: ReturnType<typeof fakeObservation>) {
+  const landmarks = { ...observation.landmarks };
+  for (const side of ['left', 'right'] as const) {
+    const hip = landmarks[`${side}Hip`]!, knee = landmarks[`${side}Knee`]!;
+    landmarks[`${side}Knee`] = { ...knee, y: hip.y + 0.01 };
+  }
+  return { ...observation, landmarks };
+}
+
+test('선 사람과 앉은 사람을 가린다', () => {
+  assert.equal(postureOf(standing.landmarks, 0.75), 'standing');
+  assert.equal(postureOf(seated(standing).landmarks, 0.75), 'sitting');
+});
+
+test('무릎이 안 보이면 앉았는지 모른다고 한다', () => {
+  const { leftKnee: _l, rightKnee: _r, ...upper } = standing.landmarks;
+  assert.equal(postureOf(upper, 0.75), null);
 });
