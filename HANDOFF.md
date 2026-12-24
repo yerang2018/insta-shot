@@ -24,6 +24,11 @@ Simulated a photographer who does only what the app says (reacts 0.5 s late, kee
 
 Measured joint noise on the 02:00 recordings (Mac tool) is 0.1 to 0.9% of torso length for clear joints; the simulation used about 3%, so it is harsher than those recordings. This is a simulation: real walking behaviour has not been checked on a phone.
 
+## 2026-12-25 06:10: night photo crop fix and heat throttling (Claude, on the Mac)
+
+- PoseReader.filledArea no longer strips bands from camera-shaped pictures (3:4 or 4:3). A real night photo (IMG_3815 in 예랑님's "별로인 사진" folder) lost its top 21% because the black sky looked like a letterbox. Screenshots (narrower than 0.52) still go through the Instagram crop, and other shapes still get band stripping. Rechecked: 26 + 9 + 12 Instagram captures crop exactly as before; only 3815 changed among the 33 photos; sets still 51/54.
+- HybridPoseDetector analyzes less often when the phone is hot: every 0.19 s at thermalState .serious, every 0.32 s at .critical (normally 0.095 s). Session timing is time-based (1.5 s gap limit), so 3 reads a second still works.
+
 ## 2026-12-25 05:45: 9 sitting captures; "서 주세요" turned off (Claude, on the Mac)
 
 예랑님 sent 9 sitting captures (IMG_7059 to 7068, not committed). All crop correctly. Sitting reads as sitting on 7059, 7064 to 7067 (floor, stairs, ledge, side views); 7063 and 7068 unknown; 7060 and 7062 (on a chair, facing the camera) read as standing because the thighs point down in the picture. So the posture rule now only says "사진처럼 앉아 주세요" (reference sitting, person clearly standing) and never "사진처럼 서 주세요", which could hit someone already sitting. Tried and dropped: calling a pose full-body when the person box ends above the bottom edge (fixes 7034, 7035, 7043, 7045 crop kinds) broke the real-photo grading (feet-cut on a look-alike), so crop kind is unchanged.

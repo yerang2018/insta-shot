@@ -122,6 +122,9 @@ enum PoseReader {
       // 사진 앱 화면처럼 9:16 사진이 들어간 캡처는 비율이 맞지 않아 여기서 빠지고, 아래의 띠 벗기기로 간다.
       return post
     }
+    // 아이폰 카메라 사진(3:4, 4:3)은 띠가 있을 수 없다. 밤하늘처럼 완전히 검은 부분을 띠로 잘못 자르지 않게 그대로 둔다(사진 IMG_3815).
+    let shape = Double(image.width) / Double(image.height)
+    if cameraShapes.contains(where: { abs(shape - $0) / $0 < 0.01 }) { return full }
     let row = { (y: Int) in plain((0..<width).map { ($0, y) }) }
     let column = { (x: Int) in plain((0..<height).map { (x, $0) }) }
     var top = 0, bottom = height, left = 0, right = width
@@ -139,6 +142,8 @@ enum PoseReader {
 
   /// 가로÷세로가 이보다 작으면 휴대폰 화면 캡처로 본다(아이폰 화면은 0.46). 사진기 사진은 9:16(0.56)보다 길쭉하지 않다.
   private static let screenshotAspect = 0.52
+  /// 아이폰 카메라가 찍는 가로÷세로(세로 3:4, 가로 4:3). 이런 그림은 띠 벗기기를 하지 않는다.
+  private static let cameraShapes = [0.75, 4.0 / 3.0]
   /// 화면 줄: 양 끝이 배경색이고 줄의 이 비율 이상이 배경색이다(글자 줄, 계정 이름 줄, 하트 줄).
   private static let screenRowShare = 0.6
   /// 사진 덩어리 안에서 이보다 짧게(세로의 2%) 끊긴 틈은 사진의 흰 부분으로 보고 잇는다.

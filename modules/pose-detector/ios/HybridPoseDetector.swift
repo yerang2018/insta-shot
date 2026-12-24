@@ -20,8 +20,15 @@ final class HybridPoseDetector: HybridPoseDetectorSpec {
     }
 
     // 1초에 최대 10번만 분석한다. 살짝 여유를 둬야 30fps에서 3장마다 한 번이 된다.
+    // 폰이 뜨거우면 줄인다(꽤 뜨거움 5번, 아주 뜨거움 3번). 그대로 두면 iOS가 카메라를 멈춘다.
+    let interval: Double
+    switch ProcessInfo.processInfo.thermalState {
+    case .critical: interval = 0.32
+    case .serious: interval = 0.19
+    default: interval = 0.095
+    }
     timestampLock.lock()
-    let shouldProcess = frame.timestamp - lastProcessedTimestamp >= 0.095
+    let shouldProcess = frame.timestamp - lastProcessedTimestamp >= interval
     var previous: CGRect?
     if shouldProcess {
       lastProcessedTimestamp = frame.timestamp
