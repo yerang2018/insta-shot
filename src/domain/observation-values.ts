@@ -3,11 +3,12 @@ import { POSE_JOINTS } from './pose-comparison.ts';
 
 /**
  * 아이폰 쪽(Swift)이 넘겨주는 숫자 줄을 관측값으로 바꾼다.
- * 순서: [가로÷세로, 사람 있음(0/1), x, y, 너비, 높이, 관절 13개 x (x, y, 자신감), 흐림(0~1, 못 쟀으면 -1)]
+ * 순서: [가로÷세로, 사람 있음(0/1), x, y, 너비, 높이, 관절 13개 x (x, y, 자신감), 흐림(0~1, 못 쟀으면 -1), 읽은 부분 x, y, 너비, 높이]
  * modules/pose-detector/ios/PoseReader.swift의 values와 짝이 맞아야 한다.
  */
 const HEADER_LENGTH = 6;
-export const OBSERVATION_VALUES_LENGTH = HEADER_LENGTH + POSE_JOINTS.length * 3 + 1;
+const BLUR_INDEX = HEADER_LENGTH + POSE_JOINTS.length * 3;
+export const OBSERVATION_VALUES_LENGTH = BLUR_INDEX + 1 + 4;
 
 export function observationFromValues(values: readonly number[]): Observation | null {
   if (values.length !== OBSERVATION_VALUES_LENGTH || !values.every(Number.isFinite)) return null;
@@ -22,7 +23,9 @@ export function observationFromValues(values: readonly number[]): Observation | 
     if (confidence > 0) landmarks[joint] = { x: values[offset]!, y: values[offset + 1]!, confidence };
   });
   const observation: Observation = { frameAspect, person: hasPerson === 1 && isUsableBox(box) ? box : null, landmarks };
-  const blur = values[OBSERVATION_VALUES_LENGTH - 1]!;
+  const blur = values[BLUR_INDEX]!;
   if (blur >= 0) observation.blur = blur;
+  const [cx, cy, cw, ch] = values.slice(BLUR_INDEX + 1) as number[];
+  if (cw! > 0 && ch! > 0 && (cx! > 0 || cy! > 0 || cw! < 1 || ch! < 1)) observation.content = { x: cx!, y: cy!, width: cw!, height: ch! };
   return observation;
 }

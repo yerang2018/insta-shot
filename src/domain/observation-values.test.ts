@@ -10,8 +10,8 @@ function sample(overrides: Record<number, number> = {}): number[] {
 }
 
 test('숫자 줄을 사람 틀과 관절로 바꾼다', () => {
-  // 6~8은 코, 끝에서 넷째부터 셋은 오른쪽 발목, 맨 끝은 흐림.
-  const last = OBSERVATION_VALUES_LENGTH - 4;
+  // 6~8은 코, 그다음은 관절, 오른쪽 발목 셋 뒤가 흐림, 맨 끝 넷은 읽은 부분.
+  const last = OBSERVATION_VALUES_LENGTH - 8;
   const observation = observationFromValues(sample({ 6: 0.5, 7: 0.16, 8: 0.9, [last]: 0.55, [last + 1]: 0.88, [last + 2]: 0.7, [last + 3]: 0.31 }));
   assert.deepEqual(observation, {
     frameAspect: 0.75,
@@ -25,8 +25,15 @@ test('숫자 줄을 사람 틀과 관절로 바꾼다', () => {
 });
 
 test('흐림을 못 쟀으면(-1) 값을 넣지 않는다', () => {
-  const observation = observationFromValues(sample({ [OBSERVATION_VALUES_LENGTH - 1]: -1 }));
+  const observation = observationFromValues(sample({ [OBSERVATION_VALUES_LENGTH - 5]: -1 }));
   assert.ok(observation && !('blur' in observation));
+});
+
+test('사진의 띠를 잘라 냈으면 읽은 부분을 함께 넘긴다', () => {
+  const n = OBSERVATION_VALUES_LENGTH;
+  assert.deepEqual(observationFromValues(sample({ [n - 4]: 0, [n - 3]: 0.09, [n - 2]: 1, [n - 1]: 0.82 }))?.content, { x: 0, y: 0.09, width: 1, height: 0.82 });
+  // 전체를 읽었으면(0, 0, 1, 1) 넣지 않는다.
+  assert.equal(observationFromValues(sample({ [n - 2]: 1, [n - 1]: 1 }))?.content, undefined);
 });
 
 test('사람이 없으면 person이 null이다', () => {

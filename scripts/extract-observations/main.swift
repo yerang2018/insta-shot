@@ -34,6 +34,9 @@ for image in images {
     } ?? NSNull()
     var object: [String: Any] = ["frameAspect": reading.frameAspect, "person": person, "landmarks": landmarks]
     if let blur = reading.blur { object["blur"] = blur }
+    if reading.content != CGRect(x: 0, y: 0, width: 1, height: 1) {
+      object["content"] = ["x": Double(reading.content.minX), "y": Double(reading.content.minY), "width": Double(reading.content.width), "height": Double(reading.content.height)]
+    }
     let data = try JSONSerialization.data(
       withJSONObject: object,
       options: [.prettyPrinted, .sortedKeys]

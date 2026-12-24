@@ -2,6 +2,13 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-25 02:30: screenshot references, first live-person recording (Claude, on the Mac)
+
+예랑님 filmed himself at home (screen recordings 2 and 3, reference "IMG_7024 2.PNG", a Photos-app screenshot with black bands). The green light came on while he stood clearly smaller and lower than in the reference.
+- Cause: the black bands were read as part of the photo, so the target frame, size, position and crop were all off.
+- Fix: `PoseReader.filledArea` trims plain black or white bands (each at least 2% of the side, one even colour) before Vision reads the photo, and returns the read area as four extra numbers. The app then crops the reference file to that area (expo-image-manipulator) and swaps it in (`replace`), so every screen shows the trimmed photo. Instagram screenshots with text and buttons are not trimmed; the caution sentence stays for those.
+- Checked on the Mac: his reference trims to y 0.09–0.91 (9:16). The recording's camera frames read against the trimmed reference now say "더 가까이" where the old app gave the green light (size 0.72–0.78). Typecheck and 199 tests pass. Installed on the iPhone; not checked there yet.
+
 ## 2026-12-25 01:00: getting ready for the first outdoor test (Claude, on the Mac)
 
 예랑님 will photograph a person in Yeouido on 12/25. Changed tonight:

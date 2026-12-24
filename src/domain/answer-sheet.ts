@@ -89,6 +89,14 @@ export function parseObservation(value: unknown): Observation | null {
     person = { x: box.x as number, y: box.y as number, width: box.width as number, height: box.height as number };
   }
 
+  let content: Observation['content'];
+  if (typeof raw.content === 'object' && raw.content != null) {
+    const box = raw.content as Record<string, unknown>;
+    if ([box.x, box.y, box.width, box.height].every((item) => typeof item === 'number' && Number.isFinite(item))) {
+      content = { x: box.x as number, y: box.y as number, width: box.width as number, height: box.height as number };
+    }
+  }
+
   const landmarks: Observation['landmarks'] = {};
   if (typeof raw.landmarks === 'object' && raw.landmarks != null) {
     for (const joint of POSE_JOINTS as readonly PoseJoint[]) {
@@ -106,6 +114,7 @@ export function parseObservation(value: unknown): Observation | null {
 
   const observation: Observation = { frameAspect: raw.frameAspect, person, landmarks };
   if (typeof raw.rollDegrees === 'number' && Number.isFinite(raw.rollDegrees)) observation.rollDegrees = raw.rollDegrees;
+  if (content) observation.content = content;
   return observation;
 }
 

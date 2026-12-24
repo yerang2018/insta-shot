@@ -66,6 +66,13 @@ test('rejects malformed photos and can reset the full session', () => {
   assert.deepEqual(sessionReducer(state, { type: 'reset' }), initialSession);
 });
 
+test('a reference can be swapped for its trimmed copy in place', () => {
+  let state = sessionReducer(initialSession, { type: 'add', photos: [photo('a'), photo('b')] });
+  state = sessionReducer(state, { type: 'replace', id: 'a', photo: { ...photo('a'), uri: 'file:///a-trimmed.jpg', height: 800 } });
+  assert.deepEqual(state.references.map((item) => item.uri), ['file:///a-trimmed.jpg', photo('b').uri]);
+  assert.equal(state.references[0]!.id, 'a');
+});
+
 test('reference check sits between selection and camera', () => {
   assert.equal(sessionReducer(initialSession, { type: 'open-check' }).stage, 'references');
   let state = sessionReducer(initialSession, { type: 'add', photos: [photo('a')] });

@@ -55,7 +55,7 @@ function FrameApp() {
   const analysisKey = JSON.stringify([references.map(p => p.uri), scene?.uri]);
   const currentAnalysis = analysis?.key === analysisKey ? analysis.result : null;
   const active = references.find((photo) => photo.id === activeId) ?? references[0];
-  const readings = useReferenceReadings(references);
+  const readings = useReferenceReadings(references, (id, photo) => dispatch({ type: 'replace', id, photo }));
   const enough = references.length >= MIN_REFERENCES;
 
   useEffect(() => {

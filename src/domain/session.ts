@@ -26,6 +26,8 @@ export const initialSession: Session = {
 export type Action =
   | { type: 'add'; photos: Photo[] }
   | { type: 'remove'; id: string }
+  /** 레퍼런스를 다른 사진으로 바꾼다. 화면 캡처의 띠를 잘라 낸 사진으로 바꿀 때 쓴다. */
+  | { type: 'replace'; id: string; photo: Photo }
   | { type: 'open-check' }
   | { type: 'open-camera' }
   | { type: 'captured'; photo: Photo }
@@ -53,6 +55,8 @@ export function sessionReducer(state: Session, action: Action): Session {
   switch (action.type) {
     case 'add':
       return { ...state, references: mergeReferences(state.references, action.photos) };
+    case 'replace':
+      return { ...state, references: state.references.map((photo) => photo.id === action.id ? action.photo : photo) };
     case 'remove': {
       const references = state.references.filter((photo) => photo.id !== action.id);
       return {

@@ -38,12 +38,15 @@ enum PoseReader {
     let landmarks: [Joint?]
     /// 사람 자리가 얼마나 흐린지(0 또렷함 ~ 1 아주 흐림). 잴 수 없으면 nil.
     var blur: Double? = nil
+    /// 사진에서 실제로 읽은 부분(0~1). 화면 캡처의 위아래 검은 띠처럼 한 가지 색으로 채운 띠를 뺀 곳이다. 좌표는 모두 이 안을 기준으로 한다.
+    var content = CGRect(x: 0, y: 0, width: 1, height: 1)
 
-    /// 앱으로 넘기는 숫자 줄: [가로÷세로, 사람 있음(0/1), x, y, 너비, 높이, 관절 13개 x (x, y, 자신감), 흐림(못 쟀으면 -1)]
+    /// 앱으로 넘기는 숫자 줄: [가로÷세로, 사람 있음(0/1), x, y, 너비, 높이, 관절 13개 x (x, y, 자신감), 흐림(못 쟀으면 -1), 읽은 부분 x, y, 너비, 높이]
     var values: [Double] {
       let box = person ?? .zero
       let head = [frameAspect, person == nil ? 0 : 1, box.minX, box.minY, box.width, box.height].map { Double($0) }
       return head + landmarks.flatMap { [$0?.x ?? 0, $0?.y ?? 0, $0?.confidence ?? 0] } + [blur ?? -1]
+        + [content.minX, content.minY, content.width, content.height].map { Double($0) }
     }
   }
 
@@ -68,11 +71,63 @@ enum PoseReader {
           ] as CFDictionary) else {
       throw ReadError.unreadableImage(fileURL.path)
     }
-    let aspect = Double(image.width) / Double(image.height)
-    let handler = VNImageRequestHandler(cgImage: image, orientation: .up, options: [:])
+    let content = filledArea(of: image)
+    let pixels = CGRect(x: (content.minX * CGFloat(image.width)).rounded(), y: (content.minY * CGFloat(image.height)).rounded(),
+                        width: (content.width * CGFloat(image.width)).rounded(), height: (content.height * CGFloat(image.height)).rounded())
+    let photo = content == CGRect(x: 0, y: 0, width: 1, height: 1) ? image : (image.cropping(to: pixels) ?? image)
+    let aspect = Double(photo.width) / Double(photo.height)
+    let handler = VNImageRequestHandler(cgImage: photo, orientation: .up, options: [:])
     var reading = try read(handler: handler, frameAspect: aspect, segmentation: .accurate)
-    if let person = reading.person { reading.blur = blur(of: image, person: person) }
+    if let person = reading.person { reading.blur = blur(of: photo, person: person) }
+    if photo !== image { reading.content = content }
     return reading
+  }
+
+  // MARK: - 띠 잘라 내기
+
+  /// 띠로 보는 줄: 한 줄 안의 색이 거의 같고(차이 이 값 이하), 아주 어둡거나 아주 밝다.
+  private static let bandSpread = 14
+  /// 한쪽 띠가 이보다 얇으면 사진 가장자리로 보고 자르지 않는다.
+  private static let minBand = 0.02
+
+  /// 화면 캡처처럼 위아래(또는 양옆)에 검은 띠나 흰 띠가 있으면 그것을 뺀 사진 부분(0~1)을 돌려준다. 띠가 없으면 전체.
+  /// 인스타 화면처럼 글자와 단추가 섞인 띠는 한 가지 색이 아니라서 자르지 않는다.
+  static func filledArea(of image: CGImage) -> CGRect {
+    let width = 160, height = max(1, Int((Double(image.height) / Double(image.width) * 160).rounded()))
+    var data = [UInt8](repeating: 0, count: width * height * 4)
+    let drawn = data.withUnsafeMutableBytes { buffer -> Bool in
+      guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+      context.interpolationQuality = .low
+      context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+      return true
+    }
+    let full = CGRect(x: 0, y: 0, width: 1, height: 1)
+    guard drawn else { return full }
+    // 그림 데이터의 첫 줄이 사진의 맨 위다.
+    func plain(_ points: [(Int, Int)]) -> Bool {
+      var low = [255, 255, 255], high = [0, 0, 0]
+      for (x, y) in points {
+        let i = (y * width + x) * 4
+        for c in 0..<3 { low[c] = min(low[c], Int(data[i + c])); high[c] = max(high[c], Int(data[i + c])) }
+      }
+      let spread = (0..<3).map { high[$0] - low[$0] }.max()!
+      let level = (low[0] + low[1] + low[2]) / 3
+      return spread <= bandSpread && (high.max()! <= 40 || level >= 225)
+    }
+    let row = { (y: Int) in plain((0..<width).map { ($0, y) }) }
+    let column = { (x: Int) in plain((0..<height).map { (x, $0) }) }
+    var top = 0, bottom = height, left = 0, right = width
+    while top < bottom && row(top) { top += 1 }
+    while bottom > top && row(bottom - 1) { bottom -= 1 }
+    while left < right && column(left) { left += 1 }
+    while right > left && column(right - 1) { right -= 1 }
+    // 띠 안쪽 첫 줄은 줄여 그리면서 섞인 색이라 한 줄 더 들어간다.
+    let cut = { (amount: Int, size: Int) in Double(amount) / Double(size) >= minBand ? amount + 1 : 0 }
+    let t = cut(top, height), b = cut(height - bottom, height), l = cut(left, width), r = cut(width - right, width)
+    let w = width - l - r, h = height - t - b
+    guard t + b + l + r > 0, Double(w) / Double(width) >= 0.4, Double(h) / Double(height) >= 0.4 else { return full }
+    return CGRect(x: Double(l) / Double(width), y: Double(t) / Double(height), width: Double(w) / Double(width), height: Double(h) / Double(height))
   }
 
   // MARK: - 초점
