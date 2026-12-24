@@ -2,6 +2,18 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-25 03:04: field robustness (Claude, in the cloud)
+
+예랑님 asked for an overnight pass to make the app usable outdoors. This part covers the app around the guidance; the reader and the guidance rules were not touched.
+- The capture screen no longer lets the phone go to sleep (`expo-keep-awake`, already installed through `expo`, now a direct dependency).
+- When another app or a call takes the camera, the last sentence, the green light and a running timer are cleared. If iOS stops the camera because the phone is hot, one line says so. `isActive` is unchanged: iOS pauses and resumes the session itself.
+- References survive an app restart: the files are copied to the app's own `references` folder with a small list (`services/reference-store.ts`, `domain/saved-references.ts`). Only file names are stored, because the app folder's address changes on reinstall. Removed references are deleted from the folder. "모두 비우기" (asks first) empties the list. A missing or broken list means an empty start page.
+- Switching to the front camera shows "앞 카메라에서는 아직 안내가 없어요." for 3 seconds.
+- Tapping to focus shows a yellow square at that spot for about a second.
+- The side-by-side screen reads the shot and says how it differed (`useShotReview.ts`, existing `shot-review.ts`). It reads only when that screen is open, follows the "포즈 안내" switch and skips front-camera shots. A shot with a plain black or white band (night sky, wall) is converted back to whole-photo coordinates first (`wholeFrame`).
+- Checked: typecheck, 209 tests (5 new), and the start and side-by-side screens drawn in a browser with stand-in photos and text.
+- Not checked: none of this has run on an iPhone or a simulator yet. Copying files, the real interruption events, the screen staying on, the focus square's position and the review of a real shot all need the device.
+
 ## 2026-12-25 04:00: plain start page (Claude, on the Mac)
 
 예랑님 asked for a plain start page that goes straight to picking references. Removed the illustration, the hero text, the FRAME header and badge, and the 01/02/03 step bar (on every screen; the check and review screens keep their own titles and back button). Empty state: title, one line, a large "앨범에서 사진 선택" button, privacy line; the footer is hidden until a photo is picked. Checked on the simulator: empty, three photos, one photo, next to the check screen and back, delete back to empty. Typecheck and 204 tests pass. Camera, guidance and cropping untouched.
