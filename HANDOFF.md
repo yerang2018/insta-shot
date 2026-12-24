@@ -24,6 +24,10 @@ Simulated a photographer who does only what the app says (reacts 0.5 s late, kee
 
 Measured joint noise on the 02:00 recordings (Mac tool) is 0.1 to 0.9% of torso length for clear joints; the simulation used about 3%, so it is harsher than those recordings. This is a simulation: real walking behaviour has not been checked on a phone.
 
+## 2026-12-25 06:30: face fallback when no body is found (Claude, on the Mac)
+
+PoseReader.read now falls back to the largest face (at least 8% of the picture width) when Vision finds no body box and no pose. It guesses a head-and-shoulders box from the face, and the person segmentation then widens it to the real silhouette. Before, close portraits and profile faces were refused as "no person": D-3 in the reference sets (a close portrait in a coat), and IMG_2715 (profile) and 2848 (crowded subway) in 예랑님's "별로인 사진". Those three now get a person box (guidance is then size and position only, since no joints). Nothing else changed: the 26 + 9 + 12 Instagram captures and the other 31 photos read exactly as before, the empty picture still reads as no person, and sets stay 51/54.
+
 ## 2026-12-25 06:10: night photo crop fix and heat throttling (Claude, on the Mac)
 
 - PoseReader.filledArea no longer strips bands from camera-shaped pictures (3:4 or 4:3). A real night photo (IMG_3815 in 예랑님's "별로인 사진" folder) lost its top 21% because the black sky looked like a letterbox. Screenshots (narrower than 0.52) still go through the Instagram crop, and other shapes still get band stripping. Rechecked: 26 + 9 + 12 Instagram captures crop exactly as before; only 3815 changed among the 33 photos; sets still 51/54.

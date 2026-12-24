@@ -359,7 +359,7 @@ enum PoseReader {
     let same = previous.flatMap { before in candidates.max(by: { overlapRatio($0, before) < overlapRatio($1, before) }).flatMap { overlapRatio($0, before) > 0.4 ? $0 : nil } }
     let kept = same.flatMap { candidate in area(candidate) >= area(largest ?? candidate) * keepShare ? candidate : nil }
     let challenged = kept.flatMap { mine in largest.map { area($0) >= area(mine) * 2 && overlapRatio($0, mine) < 0.3 } } ?? false
-    guard let main = kept ?? largest else {
+    guard let main = kept ?? largest ?? faceFallback(handler: handler) else {
       return Reading(frameAspect: frameAspect, person: nil, landmarks: empty)
     }
 
@@ -386,6 +386,19 @@ enum PoseReader {
     var reading = Reading(frameAspect: frameAspect, person: person, landmarks: pose)
     reading.challenged = challenged
     return reading
+  }
+
+  /// 몸을 못 찾았을 때 얼굴로 사람 자리를 어림한다. 얼굴이 크게 나온 옆얼굴 사진이나 사람 많은 지하철 안처럼
+  /// 몸 찾기가 실패해도 얼굴은 보이는 사진이 있다(예랑님 '별로인 사진' IMG_2715, 2848). 실루엣이 이 어림을 실제 몸 크기로 넓힌다.
+  /// 얼굴이 사진 폭의 이 비율(8%)보다 작으면 쓰지 않는다. 멀리 있는 작은 얼굴은 몸 찾기가 놓친 지나가는 사람일 수 있다.
+  private static let minFallbackFace: CGFloat = 0.08
+  private static func faceFallback(handler: VNImageRequestHandler) -> CGRect? {
+    let request = VNDetectFaceRectanglesRequest()
+    guard (try? handler.perform([request])) != nil else { return nil }
+    guard let face = (request.results ?? []).map({ flip($0.boundingBox) }).max(by: { area($0) < area($1) }), face.width >= minFallbackFace else { return nil }
+    // 어깨까지: 얼굴 폭의 세 배, 얼굴 위 이마부터 얼굴 높이의 두 배 아래까지. 사진 밖은 자른다.
+    let guess = CGRect(x: face.midX - face.width * 1.5, y: face.minY - face.height * 0.3, width: face.width * 3, height: face.height * 3.3)
+    return guess.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
   }
 
   /// 직전 주인공이 가장 큰 사람 넓이의 이 비율 이상이면 계속 그 사람을 본다.
