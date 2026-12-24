@@ -40,6 +40,8 @@ enum PoseReader {
     var blur: Double? = nil
     /// 사진에서 실제로 읽은 부분(0~1). 화면 캡처의 위아래 검은 띠처럼 한 가지 색으로 채운 띠를 뺀 곳이다. 좌표는 모두 이 안을 기준으로 한다.
     var content = CGRect(x: 0, y: 0, width: 1, height: 1)
+    /// 주인공을 이어서 봤지만, 주인공보다 두 배 넘게 큰 다른 사람이 함께 보였다. 앱으로 넘기지 않고 SubjectTracker만 쓴다.
+    var challenged = false
 
     /// 앱으로 넘기는 숫자 줄: [가로÷세로, 사람 있음(0/1), x, y, 너비, 높이, 관절 13개 x (x, y, 자신감), 흐림(못 쟀으면 -1), 읽은 부분 x, y, 너비, 높이]
     var values: [Double] {
@@ -62,7 +64,7 @@ enum PoseReader {
   private static let minJointConfidence: Float = 0.3
 
   /// 사진 파일 한 장을 읽는다. 휴대폰 사진의 회전 정보(EXIF)를 적용한 뒤의 좌표를 돌려준다.
-  static func read(fileURL: URL) throws -> Reading {
+  static func read(fileURL: URL, previous: CGRect? = nil) throws -> Reading {
     guard let source = CGImageSourceCreateWithURL(fileURL as CFURL, nil),
           let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -77,7 +79,7 @@ enum PoseReader {
     let photo = content == CGRect(x: 0, y: 0, width: 1, height: 1) ? image : (image.cropping(to: pixels) ?? image)
     let aspect = Double(photo.width) / Double(photo.height)
     let handler = VNImageRequestHandler(cgImage: photo, orientation: .up, options: [:])
-    var reading = try read(handler: handler, frameAspect: aspect, segmentation: .accurate)
+    var reading = try read(handler: handler, frameAspect: aspect, segmentation: .accurate, previous: previous)
     if let person = reading.person { reading.blur = blur(of: photo, person: person) }
     if photo !== image { reading.content = content }
     return reading
@@ -322,11 +324,13 @@ enum PoseReader {
     let poseBoxes = poses.map(bounds(of:))
 
     // 여러 명이면 가장 크게 나온 사람을 주인공으로 본다.
-    // 단, 직전 장면의 주인공이 그대로 있으면 계속 그 사람을 본다. 크기가 비슷한 두 사람 사이를 오가지 않게 하려는 것이다.
+    // 단, 직전 장면의 주인공이 그대로 있으면 계속 그 사람을 본다. 카메라 가까이 지나가는 사람이 훨씬 크게 보여도
+    // 주인공이 가장 큰 사람의 15% 이상으로 보이면 넘어가지 않는다. 큰 사람이 계속 머물면 SubjectTracker가 3초 뒤에 넘겨준다.
     let candidates = bodies + poseBoxes.compactMap { $0 }
     let largest = candidates.max(by: { area($0) < area($1) })
     let same = previous.flatMap { before in candidates.max(by: { overlapRatio($0, before) < overlapRatio($1, before) }).flatMap { overlapRatio($0, before) > 0.4 ? $0 : nil } }
-    let kept = same.flatMap { candidate in area(candidate) >= area(largest ?? candidate) * 0.5 ? candidate : nil }
+    let kept = same.flatMap { candidate in area(candidate) >= area(largest ?? candidate) * keepShare ? candidate : nil }
+    let challenged = kept.flatMap { mine in largest.map { area($0) >= area(mine) * 2 && overlapRatio($0, mine) < 0.3 } } ?? false
     guard let main = kept ?? largest else {
       return Reading(frameAspect: frameAspect, person: nil, landmarks: empty)
     }
@@ -351,8 +355,13 @@ enum PoseReader {
     let silhouette = mask.flatMap { silhouetteBounds(in: $0, near: rough) }
     // 몸과 떨어져 보이는 손처럼 실루엣에서 빠진 곳도, 관절을 찾았으면 틀 안에 넣는다.
     let person = silhouette.map { box in poseBox.map { box.union($0) } ?? box } ?? rough
-    return Reading(frameAspect: frameAspect, person: person, landmarks: pose)
+    var reading = Reading(frameAspect: frameAspect, person: person, landmarks: pose)
+    reading.challenged = challenged
+    return reading
   }
+
+  /// 직전 주인공이 가장 큰 사람 넓이의 이 비율 이상이면 계속 그 사람을 본다.
+  private static let keepShare: CGFloat = 0.15
 
   /// 관절 묶음의 틀이 주인공 틀의 이 비율(8%)보다 작으면 주인공의 관절로 보지 않는다.
   private static let minPoseShare: CGFloat = 0.08
@@ -444,5 +453,32 @@ enum PoseReader {
 
   private static func area(_ box: CGRect) -> CGFloat {
     box.isNull ? 0 : box.width * box.height
+  }
+}
+
+/// 실시간 장면에서 주인공을 이어서 본다. 앱(HybridPoseDetector)과 맥북 시험 도구가 같이 쓴다.
+/// 장면이 1초 넘게 끊기면 새로 고르고, 주인공보다 두 배 넘게 큰 다른 사람이 3초 넘게 머물면 그 사람으로 넘어간다
+/// (사진 찍어 줄 사람이 바뀐 것으로 본다). 잠깐 지나가는 사람에게는 끌려가지 않는다.
+struct SubjectTracker {
+  static let forgetAfter = 1.0
+  static let switchAfter = 3.0
+  private(set) var last: CGRect?
+  private var lastTime = -Double.infinity
+  private var challengerSince: Double?
+
+  /// 이번 장면에서 이어서 볼 주인공 자리. time은 초.
+  mutating func previous(at time: Double) -> CGRect? {
+    if time - lastTime > Self.forgetAfter { last = nil; challengerSince = nil }
+    lastTime = time
+    return last
+  }
+
+  mutating func update(with reading: PoseReader.Reading, at time: Double) {
+    // 한두 장면 놓친 정도로는 주인공을 잊지 않는다.
+    if let person = reading.person { last = person }
+    guard reading.challenged else { challengerSince = nil; return }
+    let since = challengerSince ?? time
+    challengerSince = since
+    if time - since >= Self.switchAfter { last = nil; challengerSince = nil }
   }
 }

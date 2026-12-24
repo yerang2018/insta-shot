@@ -4,7 +4,15 @@ import Foundation
 // 실행: npm run read-photos            (기본 폴더 "시험지")
 //       npm run read-photos -- 폴더경로
 
-let root = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "시험지", isDirectory: true)
+//       npm run read-photos -- 폴더경로 --sequence 10   (폴더의 사진을 초당 10장짜리 연속 장면으로 보고, 앱처럼 주인공을 이어서 본다)
+var arguments = Array(CommandLine.arguments.dropFirst())
+var sequenceFps: Double?
+if let flag = arguments.firstIndex(of: "--sequence") {
+  sequenceFps = flag + 1 < arguments.count ? Double(arguments[flag + 1]) : 10
+  arguments.removeSubrange(flag..<min(flag + 2, arguments.count))
+}
+let root = URL(fileURLWithPath: arguments.first ?? "시험지", isDirectory: true)
+var tracker = SubjectTracker()
 let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "heic", "webp"]
 let manager = FileManager.default
 
@@ -20,10 +28,12 @@ let images = walker.compactMap { $0 as? URL }
   .sorted { $0.path < $1.path }
 
 var found = 0, missing = 0, failed = 0
-for image in images {
+for (index, image) in images.enumerated() {
   let label = "\(image.deletingLastPathComponent().lastPathComponent)/\(image.lastPathComponent)".precomposedStringWithCanonicalMapping
   do {
-    let reading = try PoseReader.read(fileURL: image)
+    let time = sequenceFps.map { Double(index) / $0 }
+    let reading = try PoseReader.read(fileURL: image, previous: time.flatMap { tracker.previous(at: $0) })
+    if let time { tracker.update(with: reading, at: time) }
     var landmarks: [String: Any] = [:]
     for (joint, point) in zip(PoseReader.joints, reading.landmarks) {
       guard let point else { continue }
