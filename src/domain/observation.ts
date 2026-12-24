@@ -16,6 +16,8 @@ export type Observation = {
    * 양수는 폰 윗부분이 오른쪽으로(시계 방향) 기운 상태.
    */
   rollDegrees?: number;
+  /** 뒤 카메라가 수평보다 아래를 내려다보는 각도(도). 기울기 센서 값이라 사진에서는 알 수 없다. */
+  pitchDownDegrees?: number;
   /** 사람 자리가 얼마나 흐린지(0 또렷함 ~ 1 아주 흐림). 잴 수 없으면 없다. */
   blur?: number;
   /** 사진에서 실제로 읽은 부분(0~1). 화면 캡처의 위아래 띠를 잘라 냈을 때만 있다. 다른 좌표는 모두 이 안을 기준으로 한다. */
@@ -25,6 +27,20 @@ export type Observation = {
   /** 이 폰에서 가장 넓게 찍는 배율(화면에 보이는 값). */
   minShownZoom?: number;
 };
+
+/** 아이폰 1배 렌즈로 찍은 사진에서, 긴 변의 절반이 보는 각도의 탄젠트(세로 사진이면 위아래로 약 69도). */
+const HALF_LONG_SIDE = 0.692;
+
+/**
+ * 얼굴이 폰 높이의 수평선보다 몇 도 아래에 있는지. 크면 폰을 얼굴보다 훨씬 높이 들고 있다는 뜻이다.
+ * 서 있는 사람을 서서 찍으면 거의 0이고, 앉은 사람을 서서 찍으면 10도를 쉽게 넘는다. 기울기 센서 값이나 코가 없으면 null.
+ */
+export function faceBelowHorizon({ frameAspect, landmarks, pitchDownDegrees, shownZoom }: Observation): number | null {
+  const nose = landmarks.nose;
+  if (pitchDownDegrees == null || !Number.isFinite(pitchDownDegrees) || !nose || !isUsableAspect(frameAspect)) return null;
+  const half = HALF_LONG_SIDE / Math.max(1, frameAspect) / (shownZoom != null && shownZoom > 0 ? shownZoom : 1);
+  return pitchDownDegrees + Math.atan((nose.y - 0.5) * 2 * half) * 180 / Math.PI;
+}
 
 /** 사람 틀이 비교 틀의 어느 가장자리에 닿았는지(= 그쪽으로 몸이 잘렸는지). */
 export type EdgeContact = { top: boolean; bottom: boolean; left: boolean; right: boolean };
@@ -145,6 +161,7 @@ export function projectIntoGuide(observation: Observation, targetAspect: number)
   if (typeof observation.rollDegrees === 'number' && Number.isFinite(observation.rollDegrees)) {
     projected.rollDegrees = observation.rollDegrees;
   }
+  if (observation.pitchDownDegrees != null && Number.isFinite(observation.pitchDownDegrees)) projected.pitchDownDegrees = observation.pitchDownDegrees;
   if (observation.shownZoom != null && Number.isFinite(observation.shownZoom)) projected.shownZoom = observation.shownZoom;
   if (observation.minShownZoom != null && Number.isFinite(observation.minShownZoom)) projected.minShownZoom = observation.minShownZoom;
   if (typeof observation.blur === 'number' && Number.isFinite(observation.blur)) projected.blur = observation.blur;

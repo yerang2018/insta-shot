@@ -314,3 +314,52 @@ test('앉은 레퍼런스에 서서 찍으면 포즈 안내를 꺼도 앉으라�
   // 반대(선 레퍼런스에 앉은 사람)는 말하지 않는다. 정면으로 의자에 앉은 사진이 선 것처럼 읽히기 때문이다.
   assert.notEqual(evaluateOnce(recipe, sit(fakeObservation({ box: REF_BOX })), off).instruction, 'stand-up');
 });
+
+/** 기울기 센서가 아래로 down도를 읽은 장면. */
+const lookingDown = (down: number, box: NormalizedBox = REF_BOX) => ({ ...fakeObservation({ box }), pitchDownDegrees: down });
+
+test('위에서 내려다보고 찍으면 자리와 크기가 맞아도 폰을 낮추라고 하고 초록불을 켜지 않는다', () => {
+  assert.equal(evaluateOnce(recipe, lookingDown(9)).instruction, 'hold');
+  const high = evaluateOnce(recipe, lookingDown(17));
+  assert.equal(high.instruction, 'lower-phone');
+  assert.equal(phraseFor('lower-phone'), '위에서 찍혀요, 폰을 낮춰요');
+  assert.ok(high.matchPercent! < 100);
+  // 센서 값이 없으면(사진, 시험지) 아무 말도 하지 않는다.
+  assert.equal(evaluateOnce(recipe, fakeObservation({ box: REF_BOX })).instruction, 'hold');
+});
+
+test('폰을 낮추라는 안내는 합격선보다 조금 더 세워야 꺼진다', () => {
+  const measurement = measure(recipe, lookingDown(14));
+  assert.equal(chooseInstruction(measurement).instruction, 'hold');
+  assert.equal(chooseInstruction(measurement, DEFAULT_GUIDANCE_CONFIG, 'lower-phone').instruction, 'lower-phone');
+  assert.equal(chooseInstruction(measure(recipe, lookingDown(12)), DEFAULT_GUIDANCE_CONFIG, 'lower-phone').instruction, 'hold');
+});
+
+test('카메라를 위로 들면 풀리는 자리면 그 말을 먼저 하고, 조금 높은 정도면 거리를 먼저 말한다', () => {
+  assert.equal(evaluateOnce(recipe, lookingDown(20, { ...REF_BOX, y: 0.01 })).instruction, 'tilt-camera-up');
+  // 사람이 아래에 있어도 카메라를 더 숙이라고 하지 않는다.
+  assert.equal(evaluateOnce(recipe, lookingDown(17, { ...REF_BOX, y: 0.18 })).instruction, 'lower-phone');
+  assert.equal(evaluateOnce(recipe, lookingDown(17, scaledBox(0.7))).instruction, 'move-closer');
+  // 아주 많이 내려다보면 몸이 짧아 보여 크기도 못 믿는다. 그때는 폰 높이가 먼저다.
+  assert.equal(evaluateOnce(recipe, lookingDown(30, { ...scaledBox(0.7), y: 0.19 })).instruction, 'lower-phone');
+});
+
+test('레퍼런스도 위에서 찍은 사진이면 폰을 낮추라고 하지 않는다', () => {
+  // 머리가 크고 몸통이 짧다: 코에서 머리 끝까지가 몸통의 절반이 넘는다.
+  const fromAbove = { ...STANDING, nose: { x: 0.5, y: 0.2 }, leftShoulder: { x: 0.3, y: 0.36 }, rightShoulder: { x: 0.7, y: 0.36 }, leftHip: { x: 0.38, y: 0.62 }, rightHip: { x: 0.62, y: 0.62 }, leftKnee: { x: 0.38, y: 0.8 }, rightKnee: { x: 0.62, y: 0.8 } };
+  const made = buildRecipe(fakeObservation({ box: REF_BOX, pose: fromAbove }));
+  assert.ok(made.ok);
+  if (!made.ok) return;
+  assert.equal(evaluateOnce(made.recipe, { ...fakeObservation({ box: REF_BOX, pose: fromAbove }), pitchDownDegrees: 40 }).instruction, 'hold');
+});
+
+test('앉은 사람을 높은 데서 찍어 선 것처럼 읽혀도 앉으라고 하지 않는다', () => {
+  const sitting = { ...STANDING, leftKnee: { x: 0.38, y: 0.53 }, rightKnee: { x: 0.62, y: 0.53 } };
+  const made = buildRecipe(fakeObservation({ box: REF_BOX, pose: sitting }));
+  assert.ok(made.ok);
+  if (!made.ok) return;
+  const off = { ...DEFAULT_GUIDANCE_CONFIG, checkPose: false };
+  // 얼굴이 화면 위쪽이라 각도의 일부는 상쇄된다. 똑바로 든 폰이면 선 사람이 맞고, 많이 내려다보면 모른다고 본다.
+  assert.equal(evaluateOnce(made.recipe, lookingDown(5), off).instruction, 'sit-down');
+  assert.notEqual(evaluateOnce(made.recipe, lookingDown(35), off).instruction, 'sit-down');
+});

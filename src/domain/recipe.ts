@@ -35,6 +35,10 @@ export type Recipe = {
   landmarks: Partial<Record<PoseJoint, NormalizedPoint>>;
   /** 레퍼런스의 좌우 기울기(도). 사진에서는 알 수 없어 0으로 둔다. */
   rollDegrees: number;
+  /** 카메라가 이보다 더 내려다보면 폰을 낮추라고 한다(도). 추천 구도에만 있다. 없으면 GuidanceConfig의 넉넉한 값을 쓴다. */
+  maxPitchDownDegrees?: number;
+  /** true면 초광각(0.5배)을 1배로 바꾸라고 한다. 가까이서 초광각으로 찍으면 얼굴이 커지고 몸이 줄어든다. 추천 구도에만 있다. */
+  avoidUltraWide?: boolean;
   /** 레퍼런스를 찍은 렌즈 배율. 사진 파일에 정보가 없으면 null. */
   lens: ReferenceLens | null;
   /** 사람이 붙인 이름. 예: "돌담길 전신". */

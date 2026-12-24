@@ -1,6 +1,6 @@
-import { projectIntoGuide, type Observation } from './observation.ts';
+import { faceBelowHorizon, projectIntoGuide, type Observation } from './observation.ts';
 import type { NormalizedPoint, PoseJoint } from './pose-comparison.ts';
-import { postureOf } from './pose-limbs.ts';
+import { looksSeatedFacing, postureOf } from './pose-limbs.ts';
 import { DEFAULT_GUIDANCE_CONFIG, type GuidanceConfig } from './guidance.ts';
 import { confidentPoint, RECIPE_VERSION, torsoLength, type Recipe } from './recipe.ts';
 
@@ -83,6 +83,9 @@ function torsoFromShoulders(landmarks: Observation['landmarks'], aspect: number)
   return Math.max(width / SHOULDERS_PER_TORSO, neck / NECK_PER_TORSO);
 }
 
+/** 서서 찍을 때 얼굴이 수평선보다 이만큼(도) 넘게 아래에 있으면 앉거나 쪼그린 사람이다. */
+const SEATED_VIEW_DEGREES = 12;
+
 /** 지금 보이는 사람이 어떤 구도에 드는지 잰다. 사람이 없거나 잴 자가 없으면 null. */
 export function readFraming(observation: Observation): FramingReading | null {
   const view = projectIntoGuide(observation, observation.frameAspect >= 1 ? COMPOSITION_ASPECT : Math.min(observation.frameAspect, 0.85));
@@ -96,7 +99,8 @@ export function readFraming(observation: Observation): FramingReading | null {
     ?? torsoFromShoulders(landmarks, view.frameAspect)
     ?? (cutBelow || person.y <= 0.01 ? null : person.height / BODY_PER_TORSO);
   if (torso == null || torso <= 0.02) return null;
-  const posture = postureOf(landmarks, view.frameAspect);
+  // 의자에 앉아 카메라를 보는 사람은 다리만 보면 선 것 같다. 허벅지가 짧아 보이거나, 폰이 얼굴보다 한참 높으면 앉은 것으로 본다.
+  const posture = looksSeatedFacing(landmarks) || (faceBelowHorizon(observation) ?? 0) > SEATED_VIEW_DEGREES ? 'sitting' : postureOf(landmarks, view.frameAspect);
   const framing = posture === 'sitting' ? 'sitting' : ankles ? 'full' : cutBelow ? 'cut' : posture === 'standing' ? 'full' : null;
   const nose = confidentPoint(landmarks.nose, COMPOSITION_CONFIDENCE) ? landmarks.nose : null;
   return {
@@ -163,12 +167,22 @@ export function compositionRecipe(pick: CompositionPick, table: CompositionTable
     version: RECIPE_VERSION, source: 'curated', aspect: COMPOSITION_ASPECT,
     subject: { x: left, y: top, width: right - left, height: bottom - top },
     crop: pick.framing === 'full' ? 'full-body' : pick.framing === 'cut' ? 'knee-up' : 'unknown',
-    torsoLength: torso, torsoCenterX: centerX, noseY, landmarks, rollDegrees: 0, lens: null, label: null, place: null,
+    torsoLength: torso, torsoCenterX: centerX, noseY, landmarks, rollDegrees: 0, lens: null,
+    maxPitchDownDegrees: MAX_PITCH_DOWN[pick.framing], avoidUltraWide: true, label: null, place: null,
   };
 }
 
-/** 추천 구도를 따라갈 때의 합격선. 크기와 자리는 레퍼런스를 따라 찍을 때와 같고, 포즈는 보지 않는다. */
-export const COMPOSITION_CONFIG: GuidanceConfig = { ...DEFAULT_GUIDANCE_CONFIG, checkPose: false, checkPosture: false, minLandmarkConfidence: COMPOSITION_CONFIDENCE };
+/**
+ * 카메라가 이보다 더 내려다보면 폰을 낮추라고 한다(도). 인플루언서 사진의 건물 세로선으로 어림한 각도는 선 사진이 모두 10도 아래, 앉은 사진이 20도 아래였고,
+ * 예랑님이 별로라고 한 사진은 33장 중 20장이 13도 위였다(아이폰이 사진에 적어 둔 센서 값). 그 사이에 선을 그었다.
+ */
+const MAX_PITCH_DOWN: Record<FramingId, number> = { full: 11, cut: 11, sitting: 20 };
+
+/**
+ * 추천 구도를 따라갈 때의 합격선. 크기와 가로 자리는 레퍼런스를 따라 찍을 때와 같고, 포즈는 보지 않는다.
+ * 세로 자리는 조금 더 깐깐하다. 별로인 사진 중에는 사람이 인플루언서 사진보다 살짝 아래(얼굴이 화면 높이의 5%쯤 낮게)에 서서 위가 텅 비고 몸이 짧아 보이는 것이 있었다.
+ */
+export const COMPOSITION_CONFIG: GuidanceConfig = { ...DEFAULT_GUIDANCE_CONFIG, offsetToleranceY: 0.045, checkPose: false, checkPosture: false, minLandmarkConfidence: COMPOSITION_CONFIDENCE };
 
 const SAME_TIME = { first: 500, posture: 1500, size: 3000, gone: 3000 };
 /** 다른 크기의 구도로 갈아타려면 이만큼(10%)은 더 가까워야 한다. 경계에서 왔다 갔다 하지 않게 한다. */

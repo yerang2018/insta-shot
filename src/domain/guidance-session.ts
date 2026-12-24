@@ -54,6 +54,9 @@ const FRAME_GAP_MS = 1500;
  */
 const REFOCUS_GIVE_UP_MS = 5000;
 
+/** "앉아 주세요"를 이만큼 말해도 그대로면, 이미 앉아 있는데 선 것처럼 읽히는 것일 수 있다. 그때는 그만 말하고 나머지를 맞춘다. */
+const POSTURE_GIVE_UP_MS = 10000;
+
 /**
  * 관절이 잠깐 흐려져 사람 틀로만 잴 수 있을 때, 이 시간까지는 관절로 잰 직전 크기를 그대로 믿는다.
  * 사람 틀은 모자나 가방까지 들어가서, 바로 갈아타면 초록불이 잠깐씩 잘못 켜진다.
@@ -94,9 +97,9 @@ export type GuidanceSession = {
 };
 
 /** 움직임 안내가 고치는 방향. 움직임 안내가 아니면 null. */
-const MOVES: Partial<Record<InstructionId, 'distance' | 'side' | 'height'>> = {
+const MOVES: Partial<Record<InstructionId, 'distance' | 'side' | 'height' | 'phone'>> = {
   'move-closer': 'distance', 'move-back': 'distance', 'pan-camera-left': 'side', 'pan-camera-right': 'side',
-  'tilt-camera-up': 'height', 'tilt-camera-down': 'height', 'feet-cut': 'height', 'head-cut': 'height',
+  'lower-phone': 'phone', 'tilt-camera-up': 'height', 'tilt-camera-down': 'height', 'feet-cut': 'height', 'head-cut': 'height',
 };
 
 type CropGoal = NonNullable<Extract<Measurement, { status: 'measured' }>['cropGoal']>;
@@ -121,6 +124,9 @@ export function createGuidanceSession(
   let refocusSinceMs: number | null = null;
   /** 초점 확인을 이번 구도에서는 그만두었는지. */
   let focusWaived = false;
+  /** "앉아 주세요"를 말하기 시작한 때와, 이 사람에게는 그만 말하기로 했는지. */
+  let postureSinceMs: number | null = null;
+  let postureWaived = false;
   let focusCandidate: string | null = null;
   let focusCandidateSinceMs = 0;
   /** "조금 더"라고 말하기 시작했으면 같은 부위에서는 "더"로 돌아가지 않는다. 문장이 왔다 갔다 하지 않게 한다. */
@@ -147,6 +153,8 @@ export function createGuidanceSession(
     focusCandidateSinceMs = 0;
     refocusSinceMs = null;
     focusWaived = false;
+    postureSinceMs = null;
+    postureWaived = false;
     cropGoal = null;
     lastOutput = null;
   }
@@ -223,6 +231,7 @@ export function createGuidanceSession(
         : raw.verticalOffset,
       verticalBasis: raw.verticalBasis,
       rollOffset: blendOptional(previous.rollOffset, raw.rollOffset),
+      pitchExcess: blendOptional(previous.pitchExcess, raw.pitchExcess),
       blur: blendOptional(previous.blur, raw.blur),
       poseScore: blendOptional(previous.poseScore, raw.poseScore),
       poseFocus: worstLimb(poseLimbs),
@@ -270,6 +279,12 @@ export function createGuidanceSession(
     smoothed = smooth(raw, nowMs);
     lastUpdateMs = nowMs;
 
+    if (smoothed.postureGoal == null) postureSinceMs = null;
+    else {
+      postureSinceMs ??= nowMs;
+      if (nowMs - postureSinceMs >= POSTURE_GIVE_UP_MS) postureWaived = true;
+      if (postureWaived) smoothed = { ...smoothed, postureGoal: null };
+    }
     let chosen = chooseInstruction(smoothed, config, displayed?.instruction ?? null);
     if (chosen.instruction === 'refocus') {
       refocusSinceMs ??= nowMs;

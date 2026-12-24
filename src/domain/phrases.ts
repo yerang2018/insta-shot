@@ -30,6 +30,7 @@ export const PHRASES: Record<InstructionId, string> = {
   'head-cut': '머리가 잘려요, 카메라를 위로',
   'sit-down': '사진처럼 앉아 주세요',
   'stand-up': '사진처럼 서 주세요',
+  'lower-phone': '위에서 찍혀요, 폰을 낮춰요',
   hold: '좋아요, 지금 찍어요',
 };
 
@@ -57,6 +58,8 @@ export const RECOMMEND_PHRASES: Partial<Record<InstructionId, string>> = {
 export const FRAMING_NAMES: Record<FramingId, string> = { full: '전신', cut: '무릎 위', sitting: '앉은 모습' };
 export const SIDE_NAMES: Record<Side, string> = { left: '왼쪽', center: '가운데', right: '오른쪽' };
 export const PICKING_PHRASE = '어울리는 구도를 고르고 있어요';
+/** 직접 골랐는데 아직 사람을 못 봤을 때 고르는 판의 제목. */
+export const CHOSEN_PHRASE = '고른 구도로 안내할게요';
 /** 추천의 기준을 솔직하게 적는다. AI가 아름다움을 판단하는 것처럼 말하지 않는다. */
 export const recommendBasis = (photos: number) => `인플루언서 사진 ${photos}장을 재서 정한 기준이에요`;
 export const compositionName = (pick: CompositionPick) => `${FRAMING_NAMES[pick.framing]} · ${SIDE_NAMES[pick.side]}`;
@@ -218,6 +221,8 @@ export const REVIEW_POINTS: Record<ReviewPoint, string> = {
   'person-low': '사람이 레퍼런스보다 아래쪽에 있어요',
   'feet-cut': '발이 잘렸어요',
   'head-cut': '머리가 잘렸어요',
+  'shot-from-above': '위에서 내려다보고 찍어 얼굴이 커 보여요',
+  tilted: '사진이 {n}도 기울었어요',
   'pose-differs': '포즈가 레퍼런스와 달라요',
 };
 
@@ -232,7 +237,7 @@ export function reviewTextFor(review: ShotReview, maxPoints = 2, recommended = f
   if (review.status === 'no-person') return { headline: REVIEW_HEADLINES['no-person'], points: [], next: null };
   return {
     headline: against(REVIEW_HEADLINES[review.level]),
-    points: review.findings.slice(0, maxPoints).map((finding) => against(REVIEW_POINTS[finding.point].replace('{n}', String(finding.amountPercent)))),
+    points: review.findings.slice(0, maxPoints).map((finding) => against(REVIEW_POINTS[finding.point].replace('{n}', String(finding.amount)))),
     next: review.nextInstruction === 'hold'
       ? null
       : REVIEW_NEXT_PREFIX + phraseForGuidance(review.nextInstruction, review.nextStrength, { poseFocus: review.poseFocus, cropGoal: review.cropGoal, recommended }),
