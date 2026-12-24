@@ -32,7 +32,7 @@ export function useReferenceReadings(references: Photo[], onTrimmed?: (id: strin
   }, []);
 
   useEffect(() => {
-    for (const { id, uri, width, height, focalLength35mm } of references) {
+    for (const { id, uri, focalLength35mm, manual } of references) {
       if (started.current.has(uri)) continue;
       started.current.add(uri);
       const finish = (reading: ReferenceReading) => {
@@ -44,12 +44,14 @@ export function useReferenceReadings(references: Photo[], onTrimmed?: (id: strin
         try {
           const observation = await readPhoto(uri);
           const content = observation.content;
-          if (content && trimmed.current) {
+          if (content && !manual && trimmed.current) {
             // 띠를 잘라 낸 사진을 만들어 바꾼다. 바뀐 사진은 띠가 없으니 다시 읽어도 같은 값이 나온다.
-            const crop = { originX: Math.round(content.x * width), originY: Math.round(content.y * height), width: Math.round(content.width * width), height: Math.round(content.height * height) };
+            // 사진 고르기 창이 알려 준 크기 대신 파일의 실제 크기로 자른다(0이거나 회전 전 크기일 수 있다).
+            const whole = await ImageManipulator.manipulate(uri).renderAsync();
+            const crop = { originX: Math.round(content.x * whole.width), originY: Math.round(content.y * whole.height), width: Math.round(content.width * whole.width), height: Math.round(content.height * whole.height) };
             const rendered = await ImageManipulator.manipulate(uri).crop(crop).renderAsync();
             const saved = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.95 });
-            trimmed.current(id, { id, uri: saved.uri, width: saved.width, height: saved.height, focalLength35mm });
+            trimmed.current(id, { id, uri: saved.uri, width: saved.width, height: saved.height, focalLength35mm, original: { uri, width: whole.width, height: whole.height }, crop: content });
           }
           delete observation.content;
           const result = buildRecipe(observation, { focalLength35mm });

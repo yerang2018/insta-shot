@@ -159,7 +159,8 @@ function FrameApp() {
 
       {stage === 'check' && active && <View key="check" style={[s.content, { flex: 1, paddingTop: 16, paddingBottom: 12 }]}>
         {screenTitle('레퍼런스 확인', '폰이 사진을 제대로 읽었는지 봐 주세요.')}
-        <ReferenceCheck references={references} active={active} readings={readings} onSelect={setActiveId} />
+        <ReferenceCheck references={references} active={active} readings={readings} onSelect={setActiveId}
+          onReplace={(photo) => dispatch({ type: 'replace', id: photo.id, photo })} />
       </View>}
 
       {stage === 'review' && scene && <ScrollView key="review" contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>

@@ -1,3 +1,5 @@
+import type { NormalizedBox } from './pose-comparison.ts';
+
 export const MIN_REFERENCES = 1;
 export const MAX_REFERENCES = 10;
 
@@ -8,6 +10,12 @@ export type Photo = {
   height: number;
   /** 사진 파일에 적힌 초점거리(35mm 필름 기준). 없으면 null. */
   focalLength35mm?: number | null;
+  /** 잘라 낸 사진이면 자르기 전 원본. 손으로 다시 자르거나 원본으로 되돌릴 때 쓴다. */
+  original?: { uri: string; width: number; height: number };
+  /** 원본에서 잘라 낸 부분(0~1). */
+  crop?: NormalizedBox;
+  /** 손으로 자르거나 원본으로 되돌린 사진. 자동 자르기를 다시 하지 않는다. */
+  manual?: boolean;
 };
 
 export type Stage = 'references' | 'check' | 'camera' | 'review';

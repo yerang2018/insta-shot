@@ -2,6 +2,13 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-25 03:40: real Instagram captures, manual crop (Claude, on the Mac)
+
+- 예랑님 sent three real Instagram post captures (light mode, 3:4 photos; not committed). The Swift reader crops all three within 15 px of the photo edges (7029: 475–2019 vs 465–2025, 7030: 519–2070 vs 516–2076, 7031: 534–2078 vs 528–2088). Gaps are now joined only between blocks of 5%+ height, so dense text rows (song title, long caption) are not glued to the photo; a capture with a dense caption added under 7030 still crops right. The 10 made-up screens, the Photos-app capture and a plain photo give the same results as before.
+- Read with Apple Vision after cropping: 7029 (hugging two plush toys) gives few joints and a chest-up recipe; pose does not block. 7030 (squatting) gives a full-body recipe; a standing full-body photo scores pose 44, so the pose check stops the green light while the pose switch is on (with it off, a standing person could pass). 7031 (side face, small people behind): the reader had taken a background person's skeleton as the main person's; fixed (`minPoseShare` 8%), now 0 joints and box-only guidance. Re-reading all 60 test-set photos gives identical results; test-page sets 51/54 as before.
+- Manual crop (`CropEditor.tsx`, `domain/crop-box.ts`): corners and box drag, "원본으로" to undo; the original and the crop box are kept on the Photo (`original`, `crop`, `manual`). The editor and the auto trim now read the file's real pixel size; the picker reported 0 on the simulator, which left the editor blank.
+- Checked on the iPhone 18 Pro simulator: open, drag two corners, crop, reopen (crop box restored), back to original. No freeze. Vision does not run on the simulator, so reading after the crop was not checked there. 204 tests and typecheck pass.
+
 ## 2026-12-25 03:00: Instagram post screenshots (Claude, on the Mac)
 
 예랑님 will add Instagram screenshots as references. `PoseReader.postPhoto` finds the photo inside an Instagram post screen (rule in DESIGN.md) and the app crops to it like the band trim. The band trim now needs bands of at least 4% (a screenshot's blank 2% above the status bar was being trimmed).

@@ -141,6 +141,8 @@ enum PoseReader {
   private static let screenRowShare = 0.6
   /// 사진 덩어리 안에서 이보다 짧게(세로의 2%) 끊긴 틈은 사진의 흰 부분으로 보고 잇는다.
   private static let photoGap = 0.02
+  /// 틈을 이을 때 양쪽 덩어리가 모두 이보다(세로의 5%) 커야 한다.
+  private static let gapPieceShare = 0.05
   /// 사진 위에 화면 줄이 이만큼(세로의 2%) 이상 있어야 게시물 화면으로 믿는다.
   private static let screenMargin = 0.02
   /// 사진 아래에는 하트 줄과 탭 줄이 있어 화면 줄이 이만큼(세로의 12%) 이상이다. 탭 줄(약 10%)만 있으면 사진이 탭 줄에 가려 잘린 것이다.
@@ -183,7 +185,11 @@ enum PoseReader {
       if screenRow[y] { y += 1; continue }
       var end = y
       while end < height && !screenRow[end] { end += 1 }
-      if let last = blocks.last, Double(y - last.1) <= Double(height) * photoGap { blocks[blocks.count - 1].1 = end } else { blocks.append((y, end)) }
+      // 양쪽 덩어리가 모두 클 때만 잇는다. 글자가 빽빽한 줄(노래 제목, 긴 설명 글)은 배경색이 적어 사진 줄처럼 읽히는데, 그런 짧은 덩어리가 사진에 붙지 않게 한다.
+      let minPiece = Double(height) * gapPieceShare
+      if let last = blocks.last, Double(y - last.1) <= Double(height) * photoGap, Double(last.1 - last.0) >= minPiece, Double(end - y) >= minPiece {
+        blocks[blocks.count - 1].1 = end
+      } else { blocks.append((y, end)) }
       y = end
     }
     let margin = Int((Double(height) * screenMargin).rounded(.up))
@@ -332,7 +338,8 @@ enum PoseReader {
     for (index, box) in poseBoxes.enumerated() {
       guard let box else { continue }
       let overlap = area(box.intersection(main)) / max(area(box), .ulpOfOne)
-      if overlap > 0.5 && overlap * area(box) > bestOverlap {
+      // 주인공 틀 안에 쏙 들어가는 작은 관절 묶음은 뒤에 있는 다른 사람이다(2026-12-25 예랑님 인스타 캡처: 가까운 주인공 뒤 골목의 작은 사람).
+      if overlap > 0.5 && area(box) >= area(main) * minPoseShare && overlap * area(box) > bestOverlap {
         bestOverlap = overlap * area(box)
         pose = poses[index]
         poseBox = box
@@ -346,6 +353,9 @@ enum PoseReader {
     let person = silhouette.map { box in poseBox.map { box.union($0) } ?? box } ?? rough
     return Reading(frameAspect: frameAspect, person: person, landmarks: pose)
   }
+
+  /// 관절 묶음의 틀이 주인공 틀의 이 비율(8%)보다 작으면 주인공의 관절로 보지 않는다.
+  private static let minPoseShare: CGFloat = 0.08
 
   private static var empty: [Joint?] { Array(repeating: nil, count: joints.count) }
 
