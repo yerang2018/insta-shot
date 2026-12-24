@@ -2,6 +2,12 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-25 05:30: focus check gives up in the dark; saved references checked (Claude, on the Mac)
+
+The focus check blocks the green light last. In a dark evening scene the blur value may never pass even after tapping to focus. guidance-session.ts now stops blocking once "초점이 흐려요" has lasted 5 s with everything else right, until the composition changes again. Darkened and noised test photos (8 photos, 3 darkness levels) all stayed under the blur line (0.13 to 0.36 against 0.52), so this is a safety net, not something the simulation triggered. 214 tests pass.
+
+Checked the cloud's saved references on the simulator: picked 2, force-quit, reopened: both back; deleted 1, reopened: stays deleted and its file is removed; "모두 비우기" appears with 2 or more photos. A cold start on the simulator shows a white screen for about 20 s before the list appears (also before this change).
+
 ## 2026-12-25 05:10: 26 real Instagram captures (Claude, on the Mac)
 
 예랑님 sent 26 more captures (IMG_7032 to 7057, not committed). Five did not crop: the black full-screen post viewer shows a photo shorter than 3:4 with long black bands, which the blank-run rule rejected. postPhoto now (a) looks for the first blank row within 3 rows outside each edge and skips the block if there is none on either side (a boundary inside the photo, such as a blown-out sky), (b) counts the blank run from there, and (c) accepts a long run only in dark mode when the run is pure black (max channel at most 4 on 99% of each row) and the first row inside the photo is at least 90% non-black (a straight photo edge). Result: 26/26 crop within 15 px of the true edges; the earlier 3 captures and the 12 mock screens are unchanged.

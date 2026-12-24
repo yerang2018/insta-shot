@@ -44,6 +44,12 @@ const FOCUS_NAME_DEGREES = 20;
 const FRAME_GAP_MS = 1500;
 
 /**
+ * 구도와 포즈가 다 맞았는데 "초점이 흐려요"가 이만큼 이어지면 더는 초록불을 막지 않는다.
+ * 어두운 저녁에는 눌러서 초점을 맞춰도 흐림 값이 합격선을 못 넘을 수 있다. 구도가 다시 틀어지면 처음부터 다시 본다.
+ */
+const REFOCUS_GIVE_UP_MS = 5000;
+
+/**
  * 관절이 잠깐 흐려져 사람 틀로만 잴 수 있을 때, 이 시간까지는 관절로 잰 직전 크기를 그대로 믿는다.
  * 사람 틀은 모자나 가방까지 들어가서, 바로 갈아타면 초록불이 잠깐씩 잘못 켜진다.
  */
@@ -99,6 +105,10 @@ export function createGuidanceSession(
   let candidate: InstructionId | null = null;
   let candidateSinceMs = 0;
   let focus: LimbFocus | null = null;
+  /** "초점이 흐려요"가 이어지기 시작한 때. */
+  let refocusSinceMs: number | null = null;
+  /** 초점 확인을 이번 구도에서는 그만두었는지. */
+  let focusWaived = false;
   let focusCandidate: string | null = null;
   let focusCandidateSinceMs = 0;
   /** "조금 더"라고 말하기 시작했으면 같은 부위에서는 "더"로 돌아가지 않는다. 문장이 왔다 갔다 하지 않게 한다. */
@@ -123,6 +133,8 @@ export function createGuidanceSession(
     focus = null;
     focusCandidate = null;
     focusCandidateSinceMs = 0;
+    refocusSinceMs = null;
+    focusWaived = false;
     cropGoal = null;
     lastOutput = null;
   }
@@ -246,7 +258,17 @@ export function createGuidanceSession(
     smoothed = smooth(raw, nowMs);
     lastUpdateMs = nowMs;
 
-    const chosen = chooseInstruction(smoothed, config, displayed?.instruction ?? null);
+    let chosen = chooseInstruction(smoothed, config, displayed?.instruction ?? null);
+    if (chosen.instruction === 'refocus') {
+      refocusSinceMs ??= nowMs;
+      if (focusWaived || nowMs - refocusSinceMs >= REFOCUS_GIVE_UP_MS) {
+        focusWaived = true;
+        chosen = chooseInstruction({ ...smoothed, blur: null }, config, displayed?.instruction ?? null);
+      }
+    } else {
+      refocusSinceMs = null;
+      if (chosen.instruction !== 'hold') focusWaived = false;
+    }
     if (displayed == null || displayed.instruction === 'no-person') {
       // 처음이거나 사람이 다시 나타났을 때는 기다리지 않고 바로 보여 준다.
       displayed = chosen;

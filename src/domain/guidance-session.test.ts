@@ -316,3 +316,12 @@ test('"조금 더"라고 말하기 시작하면 경계에서 떨려도 "더"로 
   }
   assert.ok(phrases.size <= 2, [...phrases].join(' / '));
 });
+
+test('어두워서 초점 안내가 5초 넘게 이어지면 더는 초록불을 막지 않고, 구도가 틀어지면 다시 본다', () => {
+  const session = createGuidanceSession(recipe);
+  const blurry = { ...MATCHING, blur: 0.77 };
+  assert.ok(feed(session, blurry, 0, 4800).every((output) => !output.ready));
+  assert.equal(feed(session, blurry, 4900, 7000).at(-1)!.ready, true);
+  feed(session, { ...SHIFTED_RIGHT, blur: 0.77 }, 7100, 8000);
+  assert.equal(feed(session, blurry, 8100, 9500).at(-1)!.instruction, 'refocus');
+});
