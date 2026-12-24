@@ -2,6 +2,10 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-25 03:59: phone angle with winter coats (Claude, in the cloud)
+
+Simulated a tall photographer (phone starting at 1.5 to 1.75 m) and someone in a long coat whose hips, knees and elbows are read faintly. In the reference mode the posture was then unknown, the loose sitting limit applied, and the green light still came on at up to 22 degrees. A tall, narrow outline now counts as standing, and a truly unknown posture uses the middle of the two limits. Coat runs in the reference mode, 300 runs: angle at green median 14.5 to 7.8, maximum 21.8 to 15.2, all reached green. Without a coat nothing got worse (300/300 standing, 296/300 sitting). 243 tests pass. Simulation only, not a real coat.
+
 ## 2026-12-25 03:57: learned from 예랑님's 33 disliked photos (Claude, in the cloud)
 
 예랑님 sent a folder of photos they dislike and asked for guidance that keeps new photos from coming out like those. The photos and their readings are not committed. iPhone originals store the gravity sensor values, so the angle of each disliked photo is exact; location data was not read.

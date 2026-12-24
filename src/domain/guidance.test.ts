@@ -363,3 +363,19 @@ test('앉은 사람을 높은 데서 찍어 선 것처럼 읽혀도 앉으라고
   assert.equal(evaluateOnce(made.recipe, lookingDown(5), off).instruction, 'sit-down');
   assert.notEqual(evaluateOnce(made.recipe, lookingDown(35), off).instruction, 'sit-down');
 });
+
+test('외투에 무릎이 가린 선 레퍼런스도 선 사진의 각도로 본다', () => {
+  const hidden = ['leftHip', 'rightHip', 'leftKnee', 'rightKnee', 'leftAnkle', 'rightAnkle'] as const;
+  const coat = (box: NormalizedBox) => ({ box, hidden: [...hidden], frameAspect: 0.75 });
+  const slim = buildRecipe(fakeObservation(coat({ x: 0.35, y: 0.1, width: 0.3, height: 0.8 })));
+  const wide = buildRecipe(fakeObservation(coat({ x: 0.15, y: 0.2, width: 0.7, height: 0.8 })));
+  assert.ok(slim.ok && wide.ok);
+  if (!slim.ok || !wide.ok) return;
+  const at = (made: typeof slim, down: number) => {
+    const measured = measure(made.recipe, { ...fakeObservation(coat(made.recipe.subject)), pitchDownDegrees: down });
+    return measured.status === 'measured' ? measured.pitchExcess! : null;
+  };
+  assert.ok(at(slim, 17)! > 0, String(at(slim, 17)));
+  // 넓적한 틀은 앉았는지 섰는지 몰라서 가운데 값을 쓴다.
+  assert.ok(at(wide, 17)! < 0 && at(wide, 20)! > 0, String(at(wide, 17)));
+});
