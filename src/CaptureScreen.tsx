@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Image, Linking, Modal, PanResponder, PixelRatio, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { useKeepAwake } from 'expo-keep-awake';
 import { Accelerometer } from 'expo-sensors';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -25,6 +26,10 @@ const FLASH_MODES = ['off', 'auto', 'on'] as const;
 const FLASH_LABELS = { off: '플래시 끔', auto: '플래시 자동', on: '플래시 켬' } as const;
 const TIMERS = [0, 3, 10] as const;
 const VIDEO_NOTICE = '영상은 아직 준비 중이에요.';
+const FRONT_NOTICE = '앞 카메라에서는 아직 안내가 없어요.';
+const HOT_NOTICE = '폰이 뜨거워서 카메라가 잠깐 멈췄어요. 조금 식으면 다시 켜져요.';
+/** 잠깐 보여 주고 저절로 사라지는 알림과 그 시간(밀리초). 고장 알림은 읽을 때까지 둔다. */
+const PASSING_NOTICES: Record<string, number> = { [VIDEO_NOTICE]: 2000, [FRONT_NOTICE]: 3000 };
 
 /** 사진을 찍고 돌아와도 그대로 남아 있어야 하는 촬영 설정. */
 export type CameraSettings = {
@@ -58,6 +63,8 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
 }) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  // 자리를 맞추는 동안 화면을 만지지 않아도 꺼지지 않게 한다.
+  useKeepAwake();
   const { hasPermission, canRequestPermission, requestPermission } = useCameraPermission();
   const [facing, setFacing] = useState<'back' | 'front'>('back');
   const device = useCameraDevice(facing, facing === 'back' ? { physicalDevices: ['ultra-wide-angle', 'wide-angle', 'telephoto'] } : undefined);
@@ -114,16 +121,30 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
   const switching = connectedId != null && connectedId !== device?.id;
   const cameraReady = running && !switching;
   const camera = useRef<CameraRef>(null);
+  /** 눌러서 초점을 맞춘 자리. 기본 카메라처럼 노란 네모를 잠깐 보여 준다. */
+  const [focusMark, setFocusMark] = useState<{ x: number; y: number } | null>(null);
+  const focusFade = useRef(new Animated.Value(0)).current;
+  const focusAnimation = useRef<Animated.CompositeAnimation | null>(null);
   function focusAt(x: number, y: number) {
     if (!cameraReady) return;
+    // 연달아 누르면 앞서 누른 표시의 움직임을 멈추고 새로 시작한다.
+    focusAnimation.current?.stop();
+    setFocusMark({ x, y });
+    focusFade.setValue(0);
+    focusAnimation.current = Animated.sequence([
+      Animated.timing(focusFade, { toValue: 1, duration: 180, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.delay(900),
+      Animated.timing(focusFade, { toValue: 0, duration: 250, useNativeDriver: true }),
+    ]);
+    focusAnimation.current.start(({ finished }) => { if (finished) setFocusMark(null); });
     void camera.current?.focusTo({ x, y }).catch((cause: unknown) => console.warn('focus failed', cause));
   }
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  // 고장 알림은 읽을 때까지 두고, 준비 중 안내만 저절로 사라지게 한다.
   useEffect(() => {
-    if (notice !== VIDEO_NOTICE) return;
-    const hide = setTimeout(() => setNotice(''), 2000);
+    const time = PASSING_NOTICES[notice];
+    if (time == null) return;
+    const hide = setTimeout(() => setNotice(''), time);
     return () => clearTimeout(hide);
   }, [notice]);
   const [panel, setPanel] = useState(false);
@@ -250,7 +271,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
       const sideways = file.orientation === 'left' || file.orientation === 'right';
       const uri = file.filePath.startsWith('file://') ? file.filePath : `file://${file.filePath}`;
       // 저장은 기다리지 않고 바로 다음 장을 찍을 수 있게 한다. 실패만 한 줄로 알린다.
-      void onCaptured({ id: `scene-${Date.now()}`, uri, width: sideways ? file.height : file.width, height: sideways ? file.width : file.height })
+      void onCaptured({ id: `scene-${Date.now()}`, uri, width: sideways ? file.height : file.width, height: sideways ? file.width : file.height, selfie: facing === 'front' })
         .then((problem) => { if (problem) setNotice(problem); });
     } catch { setNotice('촬영하지 못했어요. 잠시 뒤 다시 눌러 주세요.'); }
     finally { lock.current = false; setBusy(false); }
@@ -292,6 +313,12 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
       {hasPermission && device ? <Camera style={StyleSheet.absoluteFill} device={device} isActive outputs={outputs} zoom={switching ? undefined : activeZoom} resizeMode="cover"
         ref={camera} onConfigured={() => setConnectedId(device.id)}
         onStarted={() => setRunning(true)} onStopped={() => { setRunning(false); live.current.session?.reset(); setShown(null); setLimb(null); }}
+        onInterruptionStarted={(reason) => {
+          // 다른 앱에 다녀오거나 전화가 오면 장면이 끊긴다. 마지막 안내나 초록불, 타이머가 남아 있으면 안 된다.
+          stopCountdown(); live.current.session?.reset(); setShown(null); setLimb(null);
+          if (reason === 'video-device-not-available-due-to-system-pressure') setNotice(HOT_NOTICE);
+        }}
+        onInterruptionEnded={() => setNotice((old) => (old === HOT_NOTICE ? '' : old))}
         onError={(error) => { console.warn('camera error', error.message); setConnectedId(null); setNotice('카메라에 문제가 생겼어요. 뒤로 갔다가 다시 열어 주세요.'); }} />
         : <View style={s.permission}>
           <Text style={s.permissionTitle}>{hasPermission ? '사용할 카메라를 찾지 못했어요' : '카메라를 허용해 주세요'}</Text>
@@ -308,6 +335,8 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
       <GuideLayer width={width} height={previewHeight} frameAspect={scene.aspect} rotation={scene.rotation} recipe={guiding ? recipe : null}
         phrase={overlay ? null : phrase} ready={ready} rollDegrees={scene.roll} showLevel={level} limb={guiding ? limb : null} debug={debugOn && guiding ? debugText : null} />
       {overlay && phrase && <View pointerEvents="none" style={s.lowPhraseRow}><Text style={[s.lowPhrase, ready && { backgroundColor: '#30D158', color: '#06210D' }]}>{phrase}</Text></View>}
+      {focusMark && <Animated.View pointerEvents="none" style={[s.focusMark, { width: width * 0.19, height: width * 0.19, left: focusMark.x - width * 0.095, top: focusMark.y - width * 0.095,
+        opacity: focusFade, transform: [{ scale: focusFade.interpolate({ inputRange: [0, 1], outputRange: [1.35, 1] }) }] }]} />}
       {countdown != null && <View pointerEvents="none" style={s.countdownArea}><Text style={[s.countdown, iconTurn]}>{countdown}</Text></View>}
       {switching && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000' }]} />}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: blink }]} />
@@ -362,7 +391,7 @@ export default function CaptureScreen({ references, active, reading, lastShot, s
           <View accessibilityRole="button" accessibilityLabel="사진 모드" accessibilityState={{ selected: true }} style={[s.modeOn, { height: round - 6, borderRadius: round / 2, width: width * 0.2 }]}><Text style={[s.modeText, { fontSize: width * 0.0325 }]}>PHOTO</Text></View>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="앞뒤 카메라 바꾸기" disabled={busy || switching || countdown != null}
-          onPress={() => { setFacing(facing === 'back' ? 'front' : 'back'); }} style={({ pressed }) => [s.round, unit.round, pressed && s.pressed]}>
+          onPress={() => { if (facing === 'back' && guideOn) setNotice(FRONT_NOTICE); setFocusMark(null); setFacing(facing === 'back' ? 'front' : 'back'); }} style={({ pressed }) => [s.round, unit.round, pressed && s.pressed]}>
           <View style={iconTurn}><Icon name="arrow.triangle.2.circlepath" fallback="↻" size={round * 0.5} /></View>
         </Pressable>
       </View>
@@ -431,6 +460,7 @@ const s = StyleSheet.create({
   permission: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18 }, permissionTitle: { color: '#FFF', fontSize: 17, fontWeight: '600' },
   permissionButton: { paddingHorizontal: 24, paddingVertical: 13, borderRadius: 24, backgroundColor: '#FFF' }, permissionButtonText: { fontSize: 15, fontWeight: '600', color: '#000' },
   lowPhraseRow: { position: 'absolute', bottom: 66, left: 0, right: 0, alignItems: 'center' }, lowPhrase: { overflow: 'hidden', color: '#FFF', backgroundColor: '#000000A6', fontSize: 20, fontWeight: '700', paddingHorizontal: 18, paddingVertical: 9, borderRadius: 22 },
+  focusMark: { position: 'absolute', borderWidth: 1, borderColor: YELLOW },
   countdownArea: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' }, countdown: { color: '#FFF', fontSize: 130, fontWeight: '200' },
   lensRow: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' },
   lens: { alignItems: 'center', justifyContent: 'center' }, lensOn: { backgroundColor: '#00000080' }, lensText: { color: '#FFF', fontWeight: '500' },

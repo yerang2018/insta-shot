@@ -16,6 +16,8 @@ export type Photo = {
   crop?: NormalizedBox;
   /** 손으로 자르거나 원본으로 되돌린 사진. 자동 자르기를 다시 하지 않는다. */
   manual?: boolean;
+  /** 앞 카메라로 찍은 사진. 좌우가 뒤집혀 있어 아직 레퍼런스와 비교하지 않는다. */
+  selfie?: boolean;
 };
 
 export type Stage = 'references' | 'check' | 'camera' | 'review';
