@@ -50,7 +50,11 @@ for (index, image) in images.enumerated() {
                                  "roll": face.roll, "yaw": face.yaw, "pitch": face.pitch]
       if let quality = face.quality { item["quality"] = quality }
       if let light = face.light { item["light"] = ["face": light.face, "frame": light.frame] }
-      if let shape = face.shape { item["shape"] = ["lower": shape.lower, "side": shape.side, "wide": shape.wide] }
+      if let shape = face.shape {
+        var values: [String: Double] = ["lower": shape.lower, "side": shape.side, "wide": shape.wide]
+        if let look = face.look { values["jaw"] = look.jawCheek; values["noseL"] = look.noseL; values["eyeMouth"] = look.eyeMouth }
+        item["shape"] = values
+      }
       object["face"] = item
     }
     if reading.content != CGRect(x: 0, y: 0, width: 1, height: 1) {

@@ -1,6 +1,7 @@
 import type { CompositionPick, FramingId, Side } from './compositions.ts';
 import type { ThemeCard } from './themes.ts';
-import type { SelfieInstruction, SelfieKind, SelfieSpot, SelfieStrength } from './selfie.ts';
+import { SCORE_OK, type SelfieInstruction, type SelfieKind, type SelfieSpot, type SelfieStrength } from './selfie.ts';
+import type { SelfieProfile, SetupOutput } from './selfie-setup.ts';
 import type { ReferenceLens } from './lens.ts';
 import type { CropKind } from './recipe.ts';
 import { poseStrength, type InstructionId, type Strength } from './guidance.ts';
@@ -328,3 +329,42 @@ export const SELFIE_KIND_NAMES: Record<SelfieKind, string> = {
 export const selfieBasis = (spot: Pick<SelfieSpot, 'kind' | 'count'>) => `${SELFIE_KIND_NAMES[spot.kind]} · 셀카 ${spot.count}장 기준`;
 /** 처음 화면과 점 6개 판에 쓰는 설명. AI가 판단한다고 말하지 않는다. */
 export const selfieTableBasis = (photos: number) => `잘 찍은 셀카 ${photos}장을 재서 만든 기준이에요`;
+
+/**
+ * 내 얼굴 알려 주기(DESIGN.md 12-3번 7)의 문장. 셀카 문장처럼 한 줄에 들어가게 짧게 쓴다. 사진을 찍지 않는다는 말은 아래 글에 따로 띄운다.
+ * 'down-reversed'는 첫 걸음에서 폰을 아래로 움직인 사람에게 하는 말이다.
+ */
+export const SETUP_PHRASES = {
+  front: '정면을 보고 잠깐 그대로',
+  up: '고개는 두고 폰만 위로',
+  down: '이번에는 폰만 아래로',
+  'down-reversed': '이번에는 폰만 위로',
+  turn: '고개를 한쪽으로 천천히',
+  'turn-back': '이번에는 반대쪽으로',
+  done: '다 됐어요, 안내를 시작해요',
+} as const;
+
+export function setupPhrase({ step, hint, reversed }: Pick<SetupOutput, 'step' | 'hint' | 'reversed'>): string {
+  if (hint) return SELFIE_PHRASES[hint];
+  return SETUP_PHRASES[step === 'down' && reversed ? 'down-reversed' : step];
+}
+/** 알려 주는 동안 화면 아래에 띄우는 글. */
+export const setupProgressLabel = (number: number, total: number) => `얼굴 알려 주기 ${number}/${total} · 사진은 안 찍어요`;
+
+/** 다 알려 준 뒤 한 번 띄우는 글. 얼굴이 어떻다고 말하지 않고, 폰을 어디에 들 때 기준에 가까운지만 말한다. */
+export const SETUP_SUMMARIES = {
+  higher: '보통보다 폰을 조금 높이 들 때 기준에 가까워요',
+  lower: '보통보다 폰을 조금 낮게 들 때 기준에 가까워요',
+  usual: '보통 높이로 들 때 기준에 가까워요',
+  unfit: '움직임이 적어서 기본 높이로 안내할게요',
+} as const;
+
+/** 점 6개 판과 처음 화면에 쓰는 설명. */
+export function selfieProfileNote(profile: Pick<SelfieProfile, 'fitted'> | null): string {
+  if (!profile) return '내 얼굴을 알려 주면 그 얼굴에 맞는 폰 높이로 안내해요. 15초쯤 걸리고 사진은 안 찍어요.';
+  return profile.fitted ? '알려 준 얼굴에 맞춘 폰 높이로 안내하고 있어요.' : '알려 준 움직임이 적어서 기본 높이로 안내하고 있어요.';
+}
+
+/** 기준에 얼마나 가까운지. 얼굴 점수가 아니라 잘 찍은 셀카들처럼 찍히고 있는 정도다. */
+export const selfieScoreLabel = (score: number) => score >= SCORE_OK ? `OK ${score}%` : `${score}%`;
+export const selfieScoreSpoken = (score: number) => `기준에 ${score}% 가까워요`;

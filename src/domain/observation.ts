@@ -51,13 +51,17 @@ export type Observation = {
  *   side = ln((코~왼쪽 윤곽) ÷ (코~오른쪽 윤곽)). 정면 0, yaw와 같은 부호, ±2.5에서 자름.
  *   wide = 윤곽의 가장 넓은 폭 ÷ (두 눈 가운데~턱 끝). 18장 1.12~1.52.
  *   좌우로 뒤집어 다시 재면 lower는 보통 0.015(최대 0.07), wide는 0.03(최대 0.11) 흔들린다. 각도(roll·yaw)보다 훨씬 안정적이다.
+ *   아래 셋은 폰 높이로 바뀌는 세로 인상이다. 품질 0.1 이상, |yaw|·|roll| 45도 아래이고 눈썹 점이 잡힐 때만 있다. 얼굴 길이 = 눈썹 맨 위~턱 끝.
+ *   jaw = 입 높이의 윤곽 폭 ÷ 가장 넓은 폭(위에서 찍으면 작아짐, 셀카 45장 가운데 0.79, pitch와 상관 -0.63, 뒤집기 흔들림 0.02/90% 0.06).
+ *   noseL = (두 눈 가운데~코끝) ÷ 얼굴 길이(위에서 찍으면 커짐, 가운데 0.35, 상관 +0.69, 흔들림 0.011/0.05).
+ *   eyeMouth = (두 눈 가운데~입 가운데) ÷ 얼굴 길이(위에서 찍으면 커짐, 가운데 0.52, 상관 +0.64, 흔들림 0.012/0.042).
  * 같은 사진을 좌우로 뒤집어 재면 roll과 yaw는 부호만 바뀌어야 하지만 실제로는 10~15도쯤 흔들린다. 5도 단위의 판정에는 쓰지 않는다.
  */
 export type ObservedFace = { box: NormalizedBox; roll: number; yaw: number; pitch: number; quality?: number; light?: { face: number; frame: number };
-  shape?: { lower: number; side: number; wide: number } };
+  shape?: { lower: number; side: number; wide: number; jaw?: number; noseL?: number; eyeMouth?: number } };
 
 /**
- * 좌우로 뒤집은 관측값. x는 1-x로, 왼쪽·오른쪽 관절은 서로 바꾸고, roll·yaw·shape.side는 부호를 바꾼다. pitch, 밝기, lower, wide는 그대로.
+ * 좌우로 뒤집은 관측값. x는 1-x로, 왼쪽·오른쪽 관절은 서로 바꾸고, roll·yaw·shape.side는 부호를 바꾼다. pitch, 밝기, lower, wide, jaw, noseL, eyeMouth는 그대로.
  * 폰 기울기 rollDegrees도 화면 기준이라 부호를 바꾼다. mirrored 표시는 뒤집는다.
  */
 export function mirrorObservation(observation: Observation): Observation {

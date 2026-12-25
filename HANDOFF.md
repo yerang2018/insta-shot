@@ -2,6 +2,27 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-26 04:25: face setup, a look standard and a 95% OK score for selfies (Claude, cloud for the rules and screens; Mac for the live face ratios and measuring the new photos)
+
+Why: 예랑님 tried the first selfie version on the phone (03:44) and said it was not much help ("하란 대로 해도 이상하고, 틀리지 않는데 뻔하다"). They proposed a clear standard learned from good selfies with an OK sign at 95% or more, and decided (03:55) that users first show their face (left, right, up, down) and then get guidance. DESIGN.md 12-3 item 7 has the design.
+
+What changed
+- `selfie-look.ts`: one "look" value from the four ratios that phone height changes (chin length, jaw width, nose length, eye-to-mouth length). It says how the face was photographed, not how the face is.
+- `PoseReader.swift`, `observation.ts`, `observation-values.ts` (Mac, branch mac/face-look): the values row is 69 long, with `[hasLook, jaw, noseL, eyeMouth]` at the end. Shorter rows still parse.
+- `selfie-setup.ts`: five live steps (front, phone up, phone down, head one way, the other way). No photo is taken. It fits look = base + perLift x phone height + perTurn x head turn, and from that a phone height for each spot for this face, kept within 4 degrees below and 8 above the usual range of that kind of selfie. A weak fit (little movement, wrong slope, scattered values) falls back to the usual heights.
+- `selfie.ts`: spots take a personal height, the chin step uses the look value when a profile exists (only "chin down" or "chin up", never "move the phone more"), and `selfieScore` gives 0 to 100 where one axis at its first speaking line is 95. The session caps the shown score at 94 until the green light and lifts it to 95 or more with it.
+- `selfie-profile-store.ts`: nine numbers in the app's document folder. No photo, no face points, nothing leaves the phone.
+- `CaptureScreen.tsx`: the setup starts by itself on the front camera when there is no profile ("나중에" postpones it for this visit, "여기까지만" appears after 20 seconds on one step), a score badge next to the spot label ("87%", green "OK 96%"), "얼굴 다시 알리기" in the settings sheet, and a long press on the spot label shows the numbers line in release builds too (for tuning from a screen recording).
+- Standard photos: 예랑님 sent 18 selected selfies at 04:13 and said the earlier 11 captures are also "기준이 될 셀카". 29 in all, 24 usable (2 mirror selfies, 1 landscape, 2 where the face fills the frame were left out). The look and chin ranges of a spot come from the standard photos when it has 3 or more of them; size, place and tilt ranges use every usable photo. The table now has 59 photos (was 43).
+
+Checked
+- Cloud: `npx tsc --noEmit` clean, `npm test` 317 pass. Browser stand-in camera with a drawn face and a made-up person (look follows phone height): the five steps, the one-line result, guidance to the personal height, score and OK, the chin step, redo, "나중에", "여기까지만" after 20 seconds, and the profile surviving a reload.
+- Mac: mac/face-look typecheck clean and 299 tests, simulator Release build, and read-photos on 21 photos matching the earlier analysis within about 0.01. The 18 new photos were measured on the Mac at 04:16; all 18 have look values.
+
+Not checked (needs the iPhone and a real face)
+- Anything live: whether the look value really rises with phone height the way it does across photos, how much it shakes, whether 18/15/20 degrees are comfortable step sizes, the speaking lines (lookStart 0.6) and the OK line at 95, the camera field of view and eye-line constants behind "phone height", and left/right mirroring.
+- The usual phone heights per kind are still estimates from post descriptions. The "from above" photos mostly look up at the camera, so their look target is close to the eye-level one.
+
 ## 2026-12-26 03:37: selfie up/down sentences say what to do (Claude, cloud)
 
 예랑님 asked (03:34) what "얼굴을 화면 위쪽으로 조금" means; it names where the face should appear, not what to do. The two vertical place sentences now name the action: face-up "폰 윗부분을 내 쪽으로 살짝", face-down "폰 윗부분을 뒤로 살짝 젖혀요". Tilting keeps the phone height, so it does not fight the raise/lower-phone sentences. Left/right stay as they were (the preview is a mirror, so moving sideways is direct). 예랑님 was shown the full list of live sentences and may ask for more changes.
