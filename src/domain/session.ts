@@ -32,6 +32,8 @@ export type Session = {
   mode: 'reference' | 'recommend';
   /** 테마로 찍을 때 고른 테마(DESIGN.md 12-2번). 테마 없이 추천 구도로 찍거나 레퍼런스를 따라 찍을 때는 null. */
   themeId: string | null;
+  /** 셀카로 들어왔는지(DESIGN.md 12-3번). 카메라를 앞 카메라로 연다. 안내는 어떤 방식이든 앞 카메라면 셀카 안내다. */
+  selfie: boolean;
   scene: Photo | null;
   stage: Stage;
 };
@@ -40,6 +42,7 @@ export const initialSession: Session = {
   references: [],
   mode: 'reference',
   themeId: null,
+  selfie: false,
   scene: null,
   stage: 'references',
 };
@@ -53,6 +56,7 @@ export type Action =
   | { type: 'open-camera' }
   /** 레퍼런스 없이 추천 구도로 찍는다. 고른 레퍼런스가 있어도 그대로 남아 있다. */
   | { type: 'open-recommend' }
+  | { type: 'open-selfie' }
   /** 테마를 골라 바로 찍는다. 추천 구도와 같은 흐름이고, 구도만 그 테마의 대표 구도에서 고른다. */
   | { type: 'open-theme'; themeId: string }
   | { type: 'captured'; photo: Photo }
@@ -95,11 +99,14 @@ export function sessionReducer(state: Session, action: Action): Session {
     case 'open-check':
       return state.references.length >= MIN_REFERENCES ? { ...state, stage: 'check' } : state;
     case 'open-camera':
-      return state.references.length >= MIN_REFERENCES ? { ...state, mode: 'reference', themeId: null, stage: 'camera' } : state;
+      return state.references.length >= MIN_REFERENCES ? { ...state, mode: 'reference', themeId: null, selfie: false, stage: 'camera' } : state;
     case 'open-recommend':
-      return { ...state, mode: 'recommend', themeId: null, stage: 'camera' };
+      return { ...state, mode: 'recommend', themeId: null, selfie: false, stage: 'camera' };
+    case 'open-selfie':
+      // 레퍼런스가 없어도 찍을 수 있어야 하니 추천 방식으로 연다. 뒤 카메라로 돌리면 추천 구도 안내가 나온다.
+      return { ...state, mode: 'recommend', themeId: null, selfie: true, stage: 'camera' };
     case 'open-theme':
-      return { ...state, mode: 'recommend', themeId: action.themeId, stage: 'camera' };
+      return { ...state, mode: 'recommend', themeId: action.themeId, selfie: false, stage: 'camera' };
     case 'captured':
       return state.stage === 'camera' && canShoot(state)
         // 기본 카메라처럼 찍은 뒤에도 촬영 화면에 머문다. 비교 화면은 왼쪽 아래 사진을 눌러 연다.

@@ -12,8 +12,12 @@ import { COMPOSITION_CONFIG, compositionRecipe, createRecommender, FRAMING_IDS, 
 import { DEFAULT_GUIDANCE_CONFIG, SCALE_BASIS_NAMES } from './domain/guidance';
 import { createGuidanceSession, type GuidanceOutput } from './domain/guidance-session';
 import { MAX_SHOWN_ZOOM, activeLensIndex, lensPresets, nextDragZoom, nextPinchZoom, shownZoomLabel } from './domain/lens';
+import { mirrorObservation } from './domain/observation';
 import { observationFromValues } from './domain/observation-values';
-import { AUTO_CARD_NAME, CARD_PICKING_NAME, cardNames, CHOSEN_PHRASE, compositionName, FIGURE_NOTE, FOLLOWING_PHRASE, FRAMING_NAMES, PHRASES, PICKING_PHRASE, recommendBasis, SIDE_NAMES, themeBasis, themeName } from './domain/phrases';
+import { AUTO_CARD_NAME, CARD_PICKING_NAME, cardNames, CHOSEN_PHRASE, compositionName, FIGURE_NOTE, FOLLOWING_PHRASE, FRAMING_NAMES, PHRASES, PICKING_PHRASE, recommendBasis, selfieBasis, selfiePhrase, selfieTableBasis, SIDE_NAMES, themeBasis, themeName } from './domain/phrases';
+import type { NormalizedBox } from './domain/pose-comparison';
+import { createSelfieSession } from './domain/selfie';
+import { SELFIES } from './domain/selfie-table';
 import { cardShapes, type FigureShape } from './domain/theme-figure';
 import { createThemeRecommender, THEME_CONFIG, themeRecipe, type Theme, type ThemePick } from './domain/themes';
 import PoseFigure from './PoseFigure';
@@ -31,10 +35,9 @@ const FLASH_MODES = ['off', 'auto', 'on'] as const;
 const FLASH_LABELS = { off: '플래시 끔', auto: '플래시 자동', on: '플래시 켬' } as const;
 const TIMERS = [0, 3, 10] as const;
 const VIDEO_NOTICE = '영상은 아직 준비 중이에요.';
-const FRONT_NOTICE = '앞 카메라에서는 아직 안내가 없어요.';
 const HOT_NOTICE = '폰이 뜨거워서 카메라가 잠깐 멈췄어요. 조금 식으면 다시 켜져요.';
 /** 잠깐 보여 주고 저절로 사라지는 알림과 그 시간(밀리초). 고장 알림은 읽을 때까지 둔다. */
-const PASSING_NOTICES: Record<string, number> = { [VIDEO_NOTICE]: 2000, [FRONT_NOTICE]: 3000 };
+const PASSING_NOTICES: Record<string, number> = { [VIDEO_NOTICE]: 2000 };
 
 /** 사진을 찍고 돌아와도 그대로 남아 있어야 하는 촬영 설정. */
 export type CameraSettings = {
@@ -66,11 +69,13 @@ function Icon({ name, fallback, size = 22, color = '#FFF' }: { name: IconName; f
  * 촬영 화면. 배치는 아이폰 기본 카메라를 따르고(DESIGN.md 4번), 그 위에 레퍼런스 안내를 얹는다.
  * 분석은 전부 폰 안에서 하고, 셔터는 사람이 누른다.
  */
-export default function CaptureScreen({ recommend, theme, references, active, reading, lastShot, settings, onSettings, onSelect, onCaptured, onOpenShot, onBack, onOpenProbe }: {
+export default function CaptureScreen({ recommend, theme, startFront, references, active, reading, lastShot, settings, onSettings, onSelect, onCaptured, onOpenShot, onBack, onOpenProbe }: {
   /** 레퍼런스 없이 추천 구도로 찍기. 이때 active와 reading은 쓰지 않는다. */
   recommend: boolean;
   /** 테마로 찍을 때 그 테마(DESIGN.md 12-2번). recommend가 true일 때만 쓴다. */
-  theme: Theme | null; references: Photo[]; active: Photo | undefined; reading: ReferenceReading | undefined; lastShot: Photo | null;
+  theme: Theme | null;
+  /** 셀카로 들어왔을 때. 앞 카메라로 연다(DESIGN.md 12-3번). */
+  startFront?: boolean; references: Photo[]; active: Photo | undefined; reading: ReferenceReading | undefined; lastShot: Photo | null;
   settings: CameraSettings; onSettings: (change: Partial<CameraSettings>) => void;
   /** 찍은 사진을 넘긴다. 앨범 저장이 실패하면 한 줄 안내를 돌려준다. */
   onSelect: (id: string) => void; onCaptured: (photo: Photo) => Promise<string | null>; onOpenShot: () => void; onBack: () => void; onOpenProbe?: () => void;
@@ -80,7 +85,7 @@ export default function CaptureScreen({ recommend, theme, references, active, re
   // 자리를 맞추는 동안 화면을 만지지 않아도 꺼지지 않게 한다.
   useKeepAwake();
   const { hasPermission, canRequestPermission, requestPermission } = useCameraPermission();
-  const [facing, setFacing] = useState<'back' | 'front'>('back');
+  const [facing, setFacing] = useState<'back' | 'front'>(startFront ? 'front' : 'back');
   const device = useCameraDevice(facing, facing === 'back' ? { physicalDevices: ['ultra-wide-angle', 'wide-angle', 'telephoto'] } : undefined);
   const lenses = useMemo(() => device
     ? lensPresets(device.physicalDevices.some((lens) => lens.type === 'ultra-wide-angle'), device.minZoom, device.zoomLensSwitchFactors)
@@ -205,8 +210,12 @@ export default function CaptureScreen({ recommend, theme, references, active, re
     onSettings({ cardWish: theme.cards[next]!.id });
   }
   const recipe = recommend ? pickedRecipe : reading?.status === 'ready' ? reading.recipe : null;
-  // 1차 범위는 다른 사람이 뒤 카메라로 찍어 주는 경우다. 셀카 안내는 아직 없다.
+  // 뒤 카메라는 레퍼런스나 추천 구도로, 앞 카메라는 셀카 표로 안내한다.
   const guiding = guideOn && recipe != null && facing === 'back';
+  /** 앞 카메라에서는 어떤 방식으로 들어왔든 셀카 안내를 한다. 사용자는 종류를 고르지 않는다(DESIGN.md 12-3번). */
+  const selfieOn = guideOn && facing === 'front';
+  const selfieSession = useMemo(() => createSelfieSession(SELFIES), []);
+  const [selfie, setSelfie] = useState<{ label: string | null; box: NormalizedBox | null }>({ label: null, box: null });
   pinch.current.swipe = theme && guideOn && facing === 'back' ? stepCard : null;
 
   // --- 실시간 안내 ---
@@ -221,10 +230,11 @@ export default function CaptureScreen({ recommend, theme, references, active, re
   const [shown, setShown] = useState<Shown | null>(null);
   const [limb, setLimb] = useState<LimbLine | null>(null);
   const [debugText, setDebugText] = useState<string | null>(null);
-  const live = useRef({ session, guiding, debugOn, facing, recommender, guideOn });
-  live.current = { session, guiding, debugOn, facing, recommender, guideOn };
+  const live = useRef({ session, guiding, debugOn, facing, recommender, guideOn, selfieOn });
+  live.current = { session, guiding, debugOn, facing, recommender, guideOn, selfieOn };
 
   useEffect(() => { session?.reset(); setShown(null); setLimb(null); setDebugText(null); }, [session, guiding]);
+  useEffect(() => { selfieSession.reset(); setSelfie({ label: null, box: null }); setShown(null); setDebugText(null); }, [selfieSession, selfieOn]);
   useEffect(() => { lastAspect.current = null; }, [facing]);
 
   useEffect(() => {
@@ -244,8 +254,34 @@ export default function CaptureScreen({ recommend, theme, references, active, re
   }, []);
 
   const onValues = useCallback((values: number[], timestamp: number) => {
-    // 앞 카메라로 바꾸는 순간 뒤늦게 들어온 뒤 카메라 장면은 버린다.
-    if (live.current.facing !== 'back') return;
+    if (live.current.facing !== 'back') {
+      if (!live.current.selfieOn) return;
+      const read = observationFromValues(values);
+      if (!read) return;
+      lastAspect.current = read.frameAspect;
+      // 앞 카메라 화면은 거울처럼 보인다. 장면이 뒤집히지 않은 채 들어오면 화면에 보이는 대로 좌우를 맞춘다.
+      const seen = read.mirrored === false ? mirrorObservation(read) : read;
+      const tilt = readTilt(gravity.current.x, gravity.current.y, seen.frameAspect, lastRotation.current, gravity.current.z);
+      if (tilt.rollDegrees != null) seen.rollDegrees = tilt.rollDegrees;
+      if (tilt.pitchDownDegrees != null) seen.pitchDownDegrees = tilt.pitchDownDegrees;
+      const output = selfieSession.update(seen, timestamp * 1000);
+      const phrase = selfiePhrase(output.instruction, output.strength);
+      setShown((old) => old?.phrase === phrase && old.ready === output.ready ? old : { phrase, ready: output.ready });
+      // 목표 틀은 화면의 1%보다 작게 움직인 것은 다시 그리지 않는다.
+      const round = (value: number) => Math.round(value * 100) / 100;
+      const box = output.target && { x: round(output.target.x), y: round(output.target.y), width: round(output.target.width), height: round(output.target.height) };
+      const label = output.spot ? selfieBasis(output.spot) : null;
+      setSelfie((old) => old.label === label && old.box?.x === box?.x && old.box?.y === box?.y && old.box?.width === box?.width && old.box?.height === box?.height ? old : { label, box });
+      if (live.current.debugOn) {
+        const now = output.reading;
+        setDebugText(!now ? '얼굴 없음' : [
+          `자리 ${output.spot?.id ?? '-'}`, `폰 높이 ${now.lift == null ? '-' : `${now.lift.toFixed(0)}도`}`, `크기 ${Math.round(now.faceHeight * 100)}%`,
+          `가로 ${Math.round(now.faceX * 100)}%`, `세로 ${Math.round(now.faceY * 100)}%`, `기울기 ${now.roll.toFixed(0)}도`, `돌림 ${now.yaw.toFixed(0)}도`,
+          `턱 ${now.lower == null ? '-' : now.lower.toFixed(2)}`, `밝기 ${now.light == null ? '-' : now.light.toFixed(2)}`, `뒤집힘 ${read.mirrored == null ? '-' : read.mirrored ? '예' : '아니오'}`,
+        ].join(' · '));
+      }
+      return;
+    }
     const observation = observationFromValues(values);
     if (!observation) return;
     lastAspect.current = observation.frameAspect;
@@ -274,16 +310,16 @@ export default function CaptureScreen({ recommend, theme, references, active, re
         `기울기 ${m.rollOffset == null ? '-' : `${m.rollOffset.toFixed(1)}도`}`, `내려다봄 ${tilt.pitchDownDegrees == null ? '-' : `${tilt.pitchDownDegrees.toFixed(0)}도`}`, `포즈 ${m.poseScore == null ? '-' : Math.round(m.poseScore)}`,
       ].join(' · '));
     }
-  }, []);
+  }, [selfieSession]);
   const analysisError = useRef(false);
   const onAnalysisError = useCallback((message: string) => {
     // 멈춘 분석의 마지막 안내나 초록불이 화면에 남아 있으면 안 된다.
-    live.current.session?.reset(); setShown(null); setLimb(null); setDebugText(null);
+    live.current.session?.reset(); selfieSession.reset(); setSelfie({ label: null, box: null }); setShown(null); setLimb(null); setDebugText(null);
     if (analysisError.current) return;
     analysisError.current = true;
     console.warn('pose analysis failed', message);
     setNotice('실시간 안내에 문제가 생겼어요. 촬영은 그대로 할 수 있어요.');
-  }, []);
+  }, [selfieSession]);
   const onFrame = useCallback((frame: Frame) => {
     'worklet';
     try {
@@ -300,10 +336,11 @@ export default function CaptureScreen({ recommend, theme, references, active, re
     onFrame, onFrameDropped: ignoreDroppedFrame, targetResolution: CommonResolutions.HD_4_3, pixelFormat: 'yuv', enablePhysicalBufferRotation: true,
   });
   const photoOutput = usePhotoOutput({ targetResolution: CommonResolutions.UHD_4_3 });
-  const outputs = useMemo(() => detector && facing === 'back' ? [photoOutput, frameOutput] : [photoOutput], [detector, facing, photoOutput, frameOutput]);
+  // 앞 카메라도 장면을 읽는다(셀카 안내).
+  const outputs = useMemo(() => detector ? [photoOutput, frameOutput] : [photoOutput], [detector, photoOutput, frameOutput]);
 
   const wasReady = useRef(false);
-  const ready = guiding && shown?.ready === true;
+  const ready = (guiding || selfieOn) && shown?.ready === true;
   useEffect(() => {
     if (ready && !wasReady.current) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     wasReady.current = ready;
@@ -370,7 +407,7 @@ export default function CaptureScreen({ recommend, theme, references, active, re
   // 그림처럼 1배가 늘 화면 한가운데 온다. 나머지 배율은 그 양옆에 선다.
   const lensShift = ((lenses.length - 1) / 2 - Math.max(0, lenses.findIndex((lens) => lens.label === '1'))) * pill.lens;
   const iconTurn = { transform: [{ rotate: `${scene.rotation}deg` }] };
-  const phrase = facing === 'front' ? null
+  const phrase = facing === 'front' ? (selfieOn ? shown?.phrase ?? null : null)
     : guiding || (recommend && guideOn) ? shown?.phrase ?? null
       : guideOn && reading && reading.status !== 'ready' ? readingPhrase(reading) : null;
 
@@ -399,7 +436,7 @@ export default function CaptureScreen({ recommend, theme, references, active, re
       </View>}
       {overlay && <ReferenceOverlay key={references.map((photo) => photo.uri).join('|')} references={references} />}
       <GuideLayer width={width} height={previewHeight} frameAspect={scene.aspect} rotation={scene.rotation} recipe={guiding ? recipe : null}
-        phrase={overlay ? null : phrase} ready={ready} rollDegrees={scene.roll} showLevel={level} limb={guiding ? limb : null} figure={guiding ? figure : null} debug={debugOn && guiding ? debugText : null} />
+        phrase={overlay ? null : phrase} ready={ready} rollDegrees={scene.roll} showLevel={level} limb={guiding ? limb : null} figure={guiding ? figure : null} face={selfieOn ? selfie.box : null} debug={debugOn && (guiding || selfieOn) ? debugText : null} />
       {overlay && phrase && <View pointerEvents="none" style={s.lowPhraseRow}><Text style={[s.lowPhrase, ready && { backgroundColor: '#30D158', color: '#06210D' }]}>{phrase}</Text></View>}
       {focusMark && <Animated.View pointerEvents="none" style={[s.focusMark, { width: width * 0.19, height: width * 0.19, left: focusMark.x - width * 0.095, top: focusMark.y - width * 0.095,
         opacity: focusFade, transform: [{ scale: focusFade.interpolate({ inputRange: [0, 1], outputRange: [1.35, 1] }) }] }]} />}
@@ -411,6 +448,9 @@ export default function CaptureScreen({ recommend, theme, references, active, re
         return <Pressable key={lens.label} accessibilityRole="button" accessibilityLabel={`${lens.label}배`} accessibilityState={{ selected: on }} hitSlop={8}
           onPress={() => onSettings({ zoom: lens.zoom })} style={[s.lens, { width: pill.lens, height: pill.lens, borderRadius: pill.lens / 2 }, on && s.lensOn]}><Text style={[s.lensText, { fontSize: width * 0.039 }, on && { color: YELLOW }, iconTurn]}>{on ? `${shownZoomLabel(lens, activeZoom, oneX)}×` : lens.label}</Text></Pressable>;
       })}</View>}
+      {selfieOn && selfie.label && <View pointerEvents="none" style={[s.cardBar, { bottom: width * 0.038 }]}>
+        <View accessible accessibilityLabel={`지금 기준: ${selfie.label}`} style={s.cardLabel}><Text style={s.cardLabelText} numberOfLines={1}>{selfie.label}</Text></View>
+      </View>}
       {theme && guideOn && facing === 'back' && <View pointerEvents="box-none" style={[s.cardBar, { bottom: width * 0.038 + (lenses.length > 1 ? pill.lens + width * 0.028 : 0) }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="이전 구도" hitSlop={10} onPress={() => stepCard(-1)} style={({ pressed }) => [s.cardArrow, pressed && s.pressed]}><Icon name="chevron.left" fallback="‹" size={15} /></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={`구도 고르기. 지금 ${shownCard ? names[shownCard.id] : CARD_PICKING_NAME}`} onPress={() => setPicker(true)} style={({ pressed }) => [s.cardLabel, pressed && s.pressed]}>
@@ -466,7 +506,7 @@ export default function CaptureScreen({ recommend, theme, references, active, re
           <View accessibilityRole="button" accessibilityLabel="사진 모드" accessibilityState={{ selected: true }} style={[s.modeOn, { height: round - 6, borderRadius: round / 2, width: width * 0.2 }]}><Text style={[s.modeText, { fontSize: width * 0.0325 }]}>PHOTO</Text></View>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="앞뒤 카메라 바꾸기" disabled={busy || switching || countdown != null}
-          onPress={() => { if (facing === 'back' && guideOn) setNotice(FRONT_NOTICE); setFocusMark(null); setFacing(facing === 'back' ? 'front' : 'back'); }} style={({ pressed }) => [s.round, unit.round, pressed && s.pressed]}>
+          onPress={() => { setFocusMark(null); setFacing(facing === 'back' ? 'front' : 'back'); }} style={({ pressed }) => [s.round, unit.round, pressed && s.pressed]}>
           <View style={iconTurn}><Icon name="arrow.triangle.2.circlepath" fallback="↻" size={round * 0.5} /></View>
         </Pressable>
       </View>
@@ -485,6 +525,7 @@ export default function CaptureScreen({ recommend, theme, references, active, re
         {__DEV__ && <Tile icon="number" fallback="1" label="숫자 보기" on={debugOn} onPress={() => onSettings({ debugOn: !debugOn })} />}
         {__DEV__ && onOpenProbe && <Tile icon="figure.stand" fallback="人" label="포즈 테스트" on={false} onPress={() => { setPanel(false); onOpenProbe(); }} />}
       </View>
+      {facing === 'front' && <Text style={[s.pickerStatus, { marginTop: 10 }]} lineBreakStrategyIOS="hangul-word">{guideOn ? selfieTableBasis(SELFIES.photos) : '실시간 안내를 켜면 셀카 안내가 나와요.'}</Text>}
     </Sheet>
 
     {theme && <Sheet visible={picker} onClose={() => setPicker(false)}>

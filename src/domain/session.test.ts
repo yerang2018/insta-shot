@@ -62,7 +62,7 @@ test('removing down to one reference keeps camera available, removing last retur
 
 test('rejects malformed photos and can reset the full session', () => {
   assert.equal(mergeReferences([], [{ ...photo('bad'), width: 0 }]).length, 0);
-  const state = { mode: 'reference' as const, themeId: null, stage: 'review' as const, references: [photo('a'), photo('b')], scene: photo('scene') };
+  const state = { mode: 'reference' as const, themeId: null, selfie: false, stage: 'review' as const, references: [photo('a'), photo('b')], scene: photo('scene') };
   assert.deepEqual(sessionReducer(state, { type: 'reset' }), initialSession);
 });
 
@@ -114,4 +114,15 @@ test('a theme opens the camera right away, and leaving it for another mode forge
   assert.equal(sessionReducer(state, { type: 'open-recommend' }).themeId, null);
   assert.equal(sessionReducer(state, { type: 'open-camera' }).themeId, null);
   assert.equal(sessionReducer(state, { type: 'open-theme', themeId: 'cafe' }).themeId, 'cafe');
+});
+
+test('selfie opens the camera on the front side without a reference, and other entries go back to the back camera', () => {
+  let state = sessionReducer(initialSession, { type: 'open-selfie' });
+  assert.deepEqual([state.stage, state.mode, state.selfie, state.themeId], ['camera', 'recommend', true, null]);
+  state = sessionReducer(state, { type: 'captured', photo: { ...photo('scene'), selfie: true } });
+  assert.equal(state.scene?.selfie, true);
+  state = sessionReducer(state, { type: 'back' });
+  assert.equal(sessionReducer(state, { type: 'open-recommend' }).selfie, false);
+  assert.equal(sessionReducer(state, { type: 'open-theme', themeId: 'street' }).selfie, false);
+  assert.equal(sessionReducer({ ...state, references: [photo('a')] }, { type: 'open-camera' }).selfie, false);
 });
