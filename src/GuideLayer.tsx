@@ -2,6 +2,8 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { fitGuideFrame } from './domain/observation';
 import type { Recipe } from './domain/recipe';
+import type { FigureShape } from './domain/theme-figure';
+import PoseFigure from './PoseFigure';
 import type { ScreenRotation } from './domain/tilt';
 
 export type LimbLine = [{ x: number; y: number }, { x: number; y: number }];
@@ -14,11 +16,14 @@ const YELLOW = '#FFD60A';
  * 레퍼런스 비율 바깥을 어둡게 덮지 않는다. 기본 카메라에 없는 표시라 예랑님이 빼 달라고 했다(2026-12-20).
  * 폰을 가로로 들면 rotation만큼 돌려 그려서 글자와 틀이 항상 똑바로 보인다.
  */
-export default function GuideLayer({ width, height, frameAspect, rotation, recipe, phrase, ready, rollDegrees, showLevel, limb, debug }: {
+export default function GuideLayer({ width, height, frameAspect, rotation, recipe, phrase, ready, rollDegrees, showLevel, limb, figure, debug }: {
   width: number; height: number; frameAspect: number; rotation: ScreenRotation; recipe: Recipe | null;
   phrase: string | null; ready: boolean; rollDegrees: number | null; showLevel: boolean;
   /** 포즈 안내가 가리키는 팔다리(카메라 장면 좌표). */
-  limb: LimbLine | null; debug: string | null;
+  limb: LimbLine | null;
+  /** 테마의 제안 포즈(레시피 틀 좌표). 옅게 보여 주기만 하고 초록불과는 상관없다. */
+  figure?: readonly FigureShape[] | null;
+  debug: string | null;
 }) {
   const turned = rotation === 90 || rotation === -90;
   const w = turned ? height : width, h = turned ? width : height;
@@ -35,6 +40,7 @@ export default function GuideLayer({ width, height, frameAspect, rotation, recip
   const level = rollDegrees != null && Math.abs(rollDegrees) < 1;
 
   return <View pointerEvents="none" style={[s.layer, { width: w, height: h, left: (width - w) / 2, top: (height - h) / 2, transform: [{ rotate: `${rotation}deg` }] }]}>
+    {box && figure && <PoseFigure shapes={figure} width={box.width} height={box.height} opacity={ready ? 0.22 : 0.34} style={{ position: 'absolute', left: box.left, top: box.top }} />}
     {target && <View style={[s.target, target]}>
       {([['Left', 'Top'], ['Right', 'Top'], ['Left', 'Bottom'], ['Right', 'Bottom']] as const).map(([side, edge]) => <View key={side + edge} style={[s.corner, {
         [side.toLowerCase()]: 0, [edge.toLowerCase()]: 0, borderColor: color,

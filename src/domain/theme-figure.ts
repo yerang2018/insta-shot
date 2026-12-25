@@ -1,4 +1,4 @@
-import { COMPOSITION_ASPECT } from './compositions.ts';
+import { COMPOSITION_ASPECT, type CompositionTable, type FramingId } from './compositions.ts';
 import type { NormalizedBox, PoseJoint } from './pose-comparison.ts';
 import type { ThemeCard } from './themes.ts';
 
@@ -9,10 +9,10 @@ import type { ThemeCard } from './themes.ts';
  */
 export type FigurePoint = { x: number; y: number };
 export type FigureJoints = Partial<Record<PoseJoint, FigurePoint>>;
-/** round는 머리, bar는 몸통과 팔다리. 굵기와 반지름은 틀 높이를 1로 본 값이다. */
+/** head는 머리(동그라미), body는 몸통(모서리만 둥근 막대), limb는 팔다리(끝이 둥근 막대). 굵기와 반지름은 틀 높이를 1로 본 값이다. */
 export type FigureShape =
-  | { kind: 'round'; at: FigurePoint; radius: number }
-  | { kind: 'bar'; from: FigurePoint; to: FigurePoint; thickness: number };
+  | { kind: 'head'; at: FigurePoint; radius: number }
+  | { kind: 'body' | 'limb'; from: FigurePoint; to: FigurePoint; thickness: number };
 
 /** 사람 크기와 자리. 추천이 고른 값(ThemePick)을 그대로 넣을 수 있다. */
 export type FigurePlace = { torso: number; noseY: number; centerX: number };
@@ -52,8 +52,8 @@ const middle = (a: FigurePoint | undefined, b: FigurePoint | undefined): FigureP
  */
 export function figureShapes(joints: FigureJoints, torso: number, cutBelow: boolean): FigureShape[] {
   const shapes: FigureShape[] = [];
-  const bar = (from: FigurePoint | undefined | null, to: FigurePoint | undefined | null, thickness: number) => {
-    if (from && to) shapes.push({ kind: 'bar', from, to, thickness: thickness * torso });
+  const bar = (from: FigurePoint | undefined | null, to: FigurePoint | undefined | null, thickness: number, kind: 'body' | 'limb' = 'limb') => {
+    if (from && to) shapes.push({ kind, from, to, thickness: thickness * torso });
   };
   /** from에서 to 쪽으로 틀 아래까지 뻗은 점. 거의 옆으로 누운 다리는 늘이지 않는다. */
   const extend = (from: FigurePoint, to: FigurePoint): FigurePoint | null => {
@@ -74,7 +74,7 @@ export function figureShapes(joints: FigureJoints, torso: number, cutBelow: bool
     const width = joints.leftShoulder && joints.rightShoulder
       ? Math.hypot((joints.leftShoulder.x - joints.rightShoulder.x) * COMPOSITION_ASPECT, joints.leftShoulder.y - joints.rightShoulder.y) / torso : BODY_MIN;
     // 골반이 안 보이면 어깨에서 몸통 길이만큼 아래로 그린다.
-    bar(shoulders, hips ?? { x: shoulders.x, y: shoulders.y + torso }, Math.min(BODY_MAX, Math.max(BODY_MIN, width)));
+    bar(shoulders, hips ?? { x: shoulders.x, y: shoulders.y + torso }, Math.min(BODY_MAX, Math.max(BODY_MIN, width)), 'body');
   }
   for (const side of ['left', 'right'] as const) {
     bar(joints[`${side}Shoulder`], joints[`${side}Elbow`], ARM);
@@ -82,10 +82,24 @@ export function figureShapes(joints: FigureJoints, torso: number, cutBelow: bool
   }
   // 코가 안 보이는 뒷모습은 어깨 위에 머리를 둔다.
   const head = joints.nose ?? (shoulders && { x: shoulders.x, y: shoulders.y - 0.4 * torso });
-  if (head) shapes.push({ kind: 'round', at: head, radius: HEAD * torso });
+  if (head) shapes.push({ kind: 'head', at: head, radius: HEAD * torso });
   return shapes;
 }
 
 /** 카드를 그 자리에 그릴 조각. 실시간 화면과 미리 보기가 같이 쓴다. */
 export const cardShapes = (card: ThemeCard, place: FigurePlace = cardMiddle(card)): FigureShape[] =>
   figureShapes(placeFigure(card, place), place.torso, card.below == null);
+
+/** 테마 없이 찍는 추천 구도의 그림. 표에는 평균 몸의 어깨, 골반, 무릎, 발목만 있어서 팔 없이 좌우 대칭으로 그린다. */
+export function framingShapes(table: CompositionTable, id: FramingId): FigureShape[] {
+  const framing = table.framings[id];
+  if (!framing) return [];
+  const torso = framing.torso[1], noseY = framing.noseY[1];
+  const at = (x: number, y: number): FigurePoint => ({ x: table.centerX + x * torso / COMPOSITION_ASPECT, y: noseY + y * torso });
+  const joints: FigureJoints = { nose: at(0, 0) };
+  for (const [part, [x, y]] of Object.entries(framing.joints) as ['shoulder' | 'hip' | 'knee' | 'ankle', [number, number]][]) {
+    const name = `${part[0]!.toUpperCase()}${part.slice(1)}` as 'Shoulder' | 'Hip' | 'Knee' | 'Ankle';
+    joints[`left${name}`] = at(x, y); joints[`right${name}`] = at(-x, y);
+  }
+  return figureShapes(joints, torso, framing.below == null);
+}

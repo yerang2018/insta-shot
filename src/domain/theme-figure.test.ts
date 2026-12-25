@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cardMiddle, cardShapes, cardSubject, figureShapes, placeFigure } from './theme-figure.ts';
+import { COMPOSITION_TABLE } from './composition-table.ts';
+import { THEMES } from './theme-table.ts';
+import { cardMiddle, cardShapes, cardSubject, figureShapes, framingShapes, placeFigure } from './theme-figure.ts';
 import type { ThemeCard } from './themes.ts';
 
 const standing: ThemeCard = {
@@ -31,29 +33,46 @@ test('사람 틀은 추천 구도와 같은 식으로 잡고 화면 밖으로 �
 
 test('선 사람은 머리 하나, 몸통 하나와 보이는 팔다리만 그린다', () => {
   const shapes = cardShapes(standing);
-  assert.equal(shapes.filter((shape) => shape.kind === 'round').length, 1);
+  assert.equal(shapes.filter((shape) => shape.kind === 'head').length, 1);
   // 다리 4, 몸통 1, 왼팔 2. 오른팔은 관절이 없어서 그리지 않는다.
-  assert.equal(shapes.filter((shape) => shape.kind === 'bar').length, 7);
-  assert.equal(shapes.at(-1)!.kind, 'round');
+  assert.equal(shapes.filter((shape) => shape.kind === 'limb').length, 6);
+  assert.equal(shapes.filter((shape) => shape.kind === 'body').length, 1);
+  assert.equal(shapes.at(-1)!.kind, 'head');
 });
 
 test('아래가 잘린 구도는 다리를 틀 아래까지 이어 그린다', () => {
-  const bars = cardShapes(cut).filter((shape) => shape.kind === 'bar');
-  const reachBottom = bars.filter((shape) => shape.to.y > 1);
+  const reachBottom = cardShapes(cut).filter((shape) => shape.kind === 'limb' && shape.to.y > 1);
   // 무릎이 보이는 왼다리는 무릎에서, 무릎도 안 보이는 오른다리는 골반에서 이어진다.
   assert.equal(reachBottom.length, 2);
   // 발까지 나오는 구도에서는 없는 관절을 지어내지 않는다.
   const noAnkle = { ...standing, figure: { ...standing.figure, rightAnkle: undefined } } as unknown as ThemeCard;
   delete noAnkle.figure.rightAnkle;
-  assert.equal(cardShapes(noAnkle).filter((shape) => shape.kind === 'bar' && shape.to.y > 1).length, 0);
+  assert.equal(cardShapes(noAnkle).filter((shape) => shape.kind !== 'head' && shape.to.y > 1).length, 0);
 });
 
 test('옆으로 뻗은 다리는 늘이지 않고, 뒷모습은 어깨 위에 머리를 둔다', () => {
   const sideways = figureShapes({ leftHip: { x: 0.4, y: 0.7 }, leftKnee: { x: 0.7, y: 0.72 } }, 0.2, true);
   assert.equal(sideways.length, 1);
   const back = figureShapes({ leftShoulder: { x: 0.56, y: 0.4 }, rightShoulder: { x: 0.44, y: 0.4 } }, 0.2, true);
-  const head = back.find((shape) => shape.kind === 'round')!;
-  assert.ok(head.kind === 'round' && head.at.y < 0.4);
+  const head = back.find((shape) => shape.kind === 'head')!;
+  assert.ok(head.kind === 'head' && head.at.y < 0.4);
   // 골반이 안 보여도 몸통은 그린다.
-  assert.equal(back.filter((shape) => shape.kind === 'bar').length, 1);
+  assert.equal(back.filter((shape) => shape.kind === 'body').length, 1);
+});
+
+test('표에 든 대표 구도는 모두 머리와 몸통이 틀 안에 그려진다', () => {
+  for (const theme of THEMES) for (const card of theme.cards) {
+    const shapes = cardShapes(card);
+    const head = shapes.find((shape) => shape.kind === 'head'), body = shapes.find((shape) => shape.kind === 'body');
+    assert.ok(head && head.kind === 'head' && head.at.x > 0 && head.at.x < 1 && head.at.y > 0 && head.at.y < 1, `${card.id} 머리`);
+    assert.ok(body, `${card.id} 몸통`);
+    for (const shape of shapes) assert.ok(shape.kind === 'head' ? shape.radius > 0 : Number.isFinite(shape.to.x + shape.to.y + shape.from.x + shape.from.y), card.id);
+  }
+});
+
+test('테마 없는 추천 구도도 표의 평균 몸으로 그림을 그린다', () => {
+  const full = framingShapes(COMPOSITION_TABLE, 'full');
+  // 다리 4, 몸통 1, 머리 1. 팔은 표에 없다.
+  assert.deepEqual([full.filter((shape) => shape.kind === 'limb').length, full.filter((shape) => shape.kind === 'body').length, full.filter((shape) => shape.kind === 'head').length], [4, 1, 1]);
+  assert.deepEqual(framingShapes({ ...COMPOSITION_TABLE, framings: {} }, 'full'), []);
 });
