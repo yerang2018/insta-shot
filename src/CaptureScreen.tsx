@@ -448,7 +448,7 @@ export default function CaptureScreen({ recommend, theme, startFront, references
         return <Pressable key={lens.label} accessibilityRole="button" accessibilityLabel={`${lens.label}배`} accessibilityState={{ selected: on }} hitSlop={8}
           onPress={() => onSettings({ zoom: lens.zoom })} style={[s.lens, { width: pill.lens, height: pill.lens, borderRadius: pill.lens / 2 }, on && s.lensOn]}><Text style={[s.lensText, { fontSize: width * 0.039 }, on && { color: YELLOW }, iconTurn]}>{on ? `${shownZoomLabel(lens, activeZoom, oneX)}×` : lens.label}</Text></Pressable>;
       })}</View>}
-      {selfieOn && selfie.label && <View pointerEvents="none" style={[s.cardBar, { bottom: width * 0.038 }]}>
+      {selfieOn && selfie.label && <View pointerEvents="none" style={[s.cardBar, { bottom: width * 0.038 + (lenses.length > 1 ? pill.lens + width * 0.028 : 0) }]}>
         <View accessible accessibilityLabel={`지금 기준: ${selfie.label}`} style={s.cardLabel}><Text style={s.cardLabelText} numberOfLines={1}>{selfie.label}</Text></View>
       </View>}
       {theme && guideOn && facing === 'back' && <View pointerEvents="box-none" style={[s.cardBar, { bottom: width * 0.038 + (lenses.length > 1 ? pill.lens + width * 0.028 : 0) }]}>

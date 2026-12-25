@@ -2,6 +2,28 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-26 04:10: selfie guidance on the front camera (Claude, cloud for the rules and screens, Mac for the face reading and the measurements)
+
+예랑님 asked (02:30) for live selfie feedback on the front camera, learned from good selfies. They then said (02:36) that users must not pick a selfie type: the app judges it from how the phone is held and leads to a better position if the learned photos say so. For "the angle that suits your face" they chose plan B first (02:45): compare the visible face proportions with the good selfies, no setup step; plan A (try several angles and pick) only if B disappoints. Decisions are in DESIGN.md 12-3.
+
+What was built:
+- Mac (`mac/selfie`, merged here): PoseReader reads the main face (box, roll, yaw, pitch, quality), whether the frame arrives mirrored, face and frame brightness, and the visible face shape from landmarks (`lower` = mouth to chin over eyes to mouth, `side`, `wide`). The values row is 65 long; 47, 49, 59 and 61 still parse.
+- `scripts/learn-selfies.ts` → `src/domain/selfie-table.ts`: 43 usable selfies out of 72 measured faces (four posts and 11 captures from 예랑님). Each photo gets a kind by where the phone was held (from the captions and by looking; it cannot be measured from a photo): slightly above eye level, from above, from below, phone tilted and close, turned profile. Each kind is split into far and close at a face height of a quarter of the frame. 8 spots. Mirror selfies, shots of a screen, collages, rotated lying shots and fully hidden faces are left out. Readings stay in `local-notes/selfie-readings.json` (ignored).
+- `src/domain/selfie.ts`: reads face size, place, tilt, turn, brightness, chin ratio and how many degrees the phone is above the eyes (tilt sensor plus where the eyes are in the frame). If the user already holds the phone like the photos of a spot, that spot is used; otherwise the nearest one, with more photos pulling harder (so a phone held a little below the eyes is led up to "slightly above eye level"). One instruction at a time: phone height, distance, face place, chin ratio, tilt, turn, brightness. The last four are soft and are dropped after 8 s without change.
+- Screens: the front camera now reads frames (it did not before), shows the sentence, a target face frame and a small label of the spot ("눈높이보다 살짝 위 · 셀카 19장 기준"). The start page has one "셀카 카메라 열기" button. The old notice "앞 카메라에서는 아직 안내가 없어요" is gone.
+
+Checked:
+- `npx tsc --noEmit` clean, `npm test` 297 pass (29 new selfie tests, 1 session test).
+- Simulation of nine ways of holding the phone: each ends in green; a phone held 12° below the eyes is led up, a phone held 25° below with a turned face is treated as a from-below selfie.
+- Browser rehearsal with a stand-in camera and a drawn oval for the face (no real photo): start page button, first pick after 0.5 s, "폰을 조금 더 올려요" to green, the chin-ratio sentence, far, from above, from below, tilted phone, no face, dark face, the six-dot panel note, guide off and on, switching to the back camera and back, shutter and review. Sentences fit on one line; the label sits above the lens buttons.
+
+Not checked (nothing ran on an iPhone, no real face):
+- Whether the front camera delivers frames to the reader on the iPhone 13 at all, and whether the camera still starts with the frame output attached on the front side.
+- Whether front frames arrive mirrored (the code flips once when the flag says they are not).
+- The front field of view (0.78 for the half long side is an estimate), the eye line (40% from the top of the face box) and therefore the phone-height number.
+- How much `lower` moves on a live face with talking, smiling or props. On photos it moved 0.015 (max 0.07) under mirroring.
+- The phone-height ranges per kind are read from captions, not measured.
+
 ## 2026-12-26 01:30: theme mode (Claude, cloud for the screens, Mac for the table and rules)
 
 예랑님 asked for themes (카페, 학교, 길거리): they pick photos they like per theme, the app measures them and gives live feedback for the chosen theme. On 2026-12-26 they said to build it as recommended. Decisions are in DESIGN.md 12-2: street first, the app suggests one composition and the user changes it, pose is only a suggestion, no colour correction yet.

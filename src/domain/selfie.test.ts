@@ -6,6 +6,7 @@ import {
   type SelfieOutput, type SelfieReading, type SelfieSpot, type SelfieTable,
 } from './selfie.ts';
 import { SELFIES } from './selfie-table.ts';
+import { SELFIE_PHRASES, SELFIE_STRONG_PHRASES, selfieBasis, selfiePhrase } from './phrases.ts';
 import { learnSelfies, learnSpot, measureSelfie, selfiesSource, splitBySize, type SelfiePhoto } from '../../scripts/learn-selfies.ts';
 
 type Hold = { lift?: number; size?: number; x?: number; y?: number; roll?: number; yaw?: number; phoneRoll?: number; light?: number; aspect?: number; lower?: number };
@@ -212,13 +213,18 @@ test('얼굴이 한가운데 있어도 왼쪽과 오른쪽 안내가 번갈아 �
   assert.ok(seen.has('face-right') || seen.has('face-left'));
 });
 
-test('자세를 크게 바꾸면 1.5초 뒤 다른 자리로 갈아타고, 잠깐 스친 것으로는 안 바꾼다', () => {
+test('자세를 크게 바꾸면 조금 뒤 다른 자리로 갈아타고, 잠깐 스친 것으로는 안 바꾼다', () => {
   const near = spot('near'), high = spot('high', { kind: 'high', count: 1, faceHeight: [0.16, 0.18, 0.2] });
   const session = createSelfieSession(table(near, high));
   assert.equal(run(session, {}, 0, 1000).spot?.id, 'near');
-  assert.equal(run(session, { lift: 30, size: 0.18 }, 1100, 800).spot?.id, 'near');
-  assert.equal(run(session, {}, 2000, 500).spot?.id, 'near');
-  assert.equal(run(session, { lift: 30, size: 0.18 }, 2600, 2500).spot?.id, 'high');
+  assert.equal(run(session, { lift: 30, size: 0.18 }, 1100, 300).spot?.id, 'near');
+  assert.equal(run(session, {}, 1500, 500).spot?.id, 'near');
+  assert.equal(run(session, { lift: 30, size: 0.18 }, 2100, 2500).spot?.id, 'high');
+  // 어느 자리의 사진과도 다르게 들면(두 자리 사이) 더 오래 지켜본 뒤에 바꾼다.
+  const between = createSelfieSession(table(spot('many', { count: 19 }), spot('few', { count: 3, kind: 'low' })));
+  assert.equal(run(between, { lift: -25 }, 0, 1000).spot?.id, 'few');
+  assert.equal(run(between, { lift: -9 }, 1100, 1200).spot?.id, 'few');
+  assert.equal(run(between, { lift: -9 }, 2400, 1500).spot?.id, 'many');
 });
 
 test('고개 각도 안내는 8초 말해도 그대로면 그만 말하고 초록불을 준다', () => {
@@ -285,4 +291,15 @@ test('셀카 표는 숫자만 담고, 자리마다 가운데 자세로 들면 �
     assert.equal(chooseSelfieInstruction(now, item).instruction, 'hold', item.id);
     assert.equal(rankSpots(now, SELFIES)[0]!.spot.id, item.id, `${item.id}의 가운데 자세는 그 자리로 고른다`);
   }
+});
+
+test('셀카 문장은 한 줄에 들어가게 짧고, 차이가 크면 센 문장을 쓴다', () => {
+  for (const phrase of [...Object.values(SELFIE_PHRASES), ...Object.values(SELFIE_STRONG_PHRASES)]) {
+    assert.ok(phrase.replace(/[ ,]/g, '').length <= 12, phrase);
+    assert.ok(!/AI|인공지능/.test(phrase), phrase);
+  }
+  assert.equal(selfiePhrase('raise-phone'), '폰을 조금 더 올려요');
+  assert.equal(selfiePhrase('raise-phone', 'large'), '폰을 훨씬 높이 들어요');
+  assert.equal(selfiePhrase('face-left', 'large'), SELFIE_PHRASES['face-left']);
+  assert.equal(selfieBasis({ kind: 'eye', count: 19 }), '눈높이보다 살짝 위 · 셀카 19장 기준');
 });

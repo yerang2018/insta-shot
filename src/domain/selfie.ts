@@ -291,6 +291,8 @@ export type SelfieSession = { update(observation: Observation, nowMs: number): S
 
 /** 처음 고르기 전에 지켜보는 시간, 다른 자리로 갈아타기 전에 지켜보는 시간, 얼굴이 사라진 뒤 처음부터 다시 고르기까지의 시간. */
 const FIRST_PICK_MS = 500, SWITCH_MS = 1500, GONE_RESET_MS = 3000;
+/** 이미 다른 자리의 사진들처럼 들고 있으면 더 빨리 갈아탄다. 자세를 확 바꿨는데 옛 자리의 안내가 오래 남지 않게 한다. */
+const SWITCH_INSIDE_MS = 600;
 /** 다른 자리가 이만큼 뚜렷이 더 가까울 때만 갈아탄다. 안내를 따라 움직이는 도중에 목표가 바뀌지 않게 한다. */
 const SWITCH_MARGIN = 0.3;
 /** 같은 자리의 좌우도 반대쪽이 이만큼 더 가까워야 바꾼다. 얼굴이 한가운데 있을 때 왼쪽·오른쪽 안내가 번갈아 뜨지 않게 한다. */
@@ -346,7 +348,7 @@ export function createSelfieSession(
     const better = best.inside !== current.inside ? best.inside : best.score + SWITCH_MARGIN < current.score;
     if (best.spot.id !== current.spot.id && better) {
       if (rival?.id !== best.spot.id) rival = { id: best.spot.id, sinceMs: nowMs };
-      else if (nowMs - rival.sinceMs >= SWITCH_MS) return take(best);
+      else if (nowMs - rival.sinceMs >= (best.inside ? SWITCH_INSIDE_MS : SWITCH_MS)) return take(best);
     } else rival = null;
     const [straight, mirrored] = current.gaps;
     if (pick.flipped ? straight + FLIP_MARGIN < mirrored : mirrored + FLIP_MARGIN < straight) pick.flipped = !pick.flipped;
