@@ -137,19 +137,23 @@ export const STANDARD_MIN = 3;
 
 export function learnSpot(id: string, kind: SelfieKind, photos: readonly Measured[], scale: LookScale | null = null): SelfieSpot {
   // 예랑님이 기준으로 고른 사진이 가장 먼저다(2026-12-26 "그 사진들의 비율, 각도를 최대한 정확하게"). 값마다 그런 사진이 3장 이상 있으면 그 사진들에서만 내고,
-  // 모자라면 자리의 사진 전부에서 낸다.
+  // 모자라면 자리의 사진 전부에서 내되, 그 한두 장의 기준 사진은 범위 안에 들게 범위를 넓힌다(cover): 기준 사진과 똑같이 들었는데 범위 밖이면 안 된다.
   const chosen = photos.filter((photo) => photo.standard);
-  type Picked = { values: number[]; spread: [number, number] };
+  type Picked = { values: number[]; spread: [number, number]; cover: number[] };
   const pick = (of: (photo: Measured) => number | null): Picked => {
     const all = (list: readonly Measured[]) => list.flatMap((photo) => of(photo) ?? []);
-    return all(chosen).length >= STANDARD_MIN ? { values: all(chosen), spread: STANDARD_SPREAD } : { values: all(photos), spread: OTHER_SPREAD };
+    const mine = all(chosen);
+    return mine.length >= STANDARD_MIN ? { values: mine, spread: STANDARD_SPREAD, cover: [] } : { values: all(photos), spread: OTHER_SPREAD, cover: mine };
   };
   const few = ({ values }: Picked) => Math.max(0, 3 - values.length);
-  const span = (picked: Picked, widen: (middle: number) => [number, number]) => range(picked.values, widen, picked.spread);
+  const span = (picked: Picked, widen: (middle: number) => [number, number]): Range => {
+    const [small, middle, large] = range(picked.values, widen, picked.spread);
+    return [round(Math.min(small, ...picked.cover)), middle, round(Math.max(large, ...picked.cover))];
+  };
   const placed = (key: 'faceHeight' | 'faceX' | 'faceY') => pick((photo) => photo.place ? photo[key] : null);
   const rolls = pick((photo) => photo.roll), yaws = pick((photo) => photo.yaw);
   const lowers = pick((photo) => photo.lower), pitches = pick((photo) => photo.pitch);
-  const looks: Picked = scale ? pick((photo) => lookIndex(photo.shape, scale)) : { values: [], spread: OTHER_SPREAD };
+  const looks: Picked = scale ? pick((photo) => lookIndex(photo.shape, scale)) : { values: [], spread: OTHER_SPREAD, cover: [] };
   return {
     id, kind, count: photos.length, standard: chosen.length,
     faceHeight: span(placed('faceHeight'), (middle) => [middle / MIN_SIZE, middle * MIN_SIZE]),
