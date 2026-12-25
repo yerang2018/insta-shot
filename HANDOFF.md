@@ -23,6 +23,7 @@ Not checked (nothing ran on an iPhone, no real face):
 - The front field of view (0.78 for the half long side is an estimate), the eye line (40% from the top of the face box) and therefore the phone-height number.
 - How much `lower` moves on a live face with talking, smiling or props. On photos it moved 0.015 (max 0.07) under mirroring.
 - The phone-height ranges per kind are read from captions, not measured.
+- 04:40 (Mac): 00c3fe5 checked (typecheck clean, 297 tests pass, simulator Release builds, the start page shows the selfie block intact), built for the device and installed on the iPhone 13; it opened. No photo taken. 9fc7e92 is kept in `~/Developer/insta-shot-prebuilt-9fc7e92` for rollback. Mirroring: `mirrored` is VisionCamera's relative `Frame.isMirrored` ("still needs flipping to match the output"), always false with `enablePhysicalBufferRotation` and mirror mode 'auto'; CaptureScreen flips when it is false, which likely flips front frames twice (see the Mac note).
 
 ## 2026-12-26 01:30: theme mode (Claude, cloud for the screens, Mac for the table and rules)
 
