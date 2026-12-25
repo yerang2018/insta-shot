@@ -1,14 +1,14 @@
 /**
  * 셀카 표가 기준 셀카를 제대로 배웠는지 본다: 기준 셀카 한 장을 빼고 표를 다시 만든 뒤, 뺀 그 사진이 "지금 화면"이라면 몇 점을 받는지 잰다.
  * 기준 셀카는 예랑님이 가장 잘 나왔다고 고른 사진이므로, 거의 다 OK 선(SCORE_OK)을 넘어야 한다. 못 넘는 사진이 많으면 범위가 좁거나 묶음이 틀린 것이다.
- * 사진에는 폰 높이가 없어서 폰 높이는 점수에서 뺀다. 나머지(크기, 자리, 세로 인상, 기울기, 돌림, 밝기)는 앱과 같은 식으로 잰다.
+ * 사진에는 폰 높이가 없어서 폰 높이는 점수에서 뺀다. 나머지(크기, 자리, 세로 인상, 위아래 각도, 기울기, 돌림, 밝기)는 앱과 같은 식으로 잰다.
  * 쓰는 법: node --experimental-strip-types scripts/check-selfies.ts local-notes/selfie-readings.json [--all]
  *   --all은 기준 셀카가 아닌 사진의 점수도 보여 준다. 읽은 값 파일은 커밋하지 않는다. 출력에는 파일 이름과 숫자만 나온다.
  */
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { DEFAULT_SELFIE_CONFIG, flipSpot, rankSpots, SCORE_OK, selfieScore, selfieScoreParts, type SelfieConfig, type SelfieReading, type SelfieScoreParts, type SelfieTable } from '../src/domain/selfie.ts';
-import { lookIndex } from '../src/domain/selfie-look.ts';
+import { lookIndex, usablePitch } from '../src/domain/selfie-look.ts';
 import { learnSelfies, measureSelfie, type SelfiePhoto } from './learn-selfies.ts';
 
 export type SelfieCheck = {
@@ -23,7 +23,7 @@ export function photoReading(photo: SelfiePhoto, table: SelfieTable): SelfieRead
   if (!measured || !measured.place) return null;
   return {
     faceHeight: measured.faceHeight, faceWidth: photo.face[2], faceX: measured.faceX, faceY: measured.faceY, roll: measured.roll, yaw: measured.yaw, scale: 1,
-    light: measured.light, lower: measured.lower, look: table.look ? lookIndex(measured.shape, table.look) : null, lift: null, phoneRoll: null,
+    light: measured.light, lower: measured.lower, look: table.look ? lookIndex(measured.shape, table.look) : null, pitch: usablePitch(measured.pitch) ? measured.pitch : null, lift: null, phoneRoll: null,
   };
 }
 

@@ -260,6 +260,17 @@ export const DEFAULT_SELFIE_CONFIG: SelfieConfig = {
  * (폰 높이는 이미 그 얼굴이 기준처럼 찍히는 곳이므로 폰을 더 움직이라고 하지 않는다).
  * personal이 아니면 얼굴의 위아래 각도를 자리의 범위와 견주고(폰을 더 움직일 여유가 있으면 폰을, 없으면 턱을), 각도를 못 쟀을 때만 턱 쪽 비율을 본다.
  */
+/**
+ * 내 얼굴을 알려 준 사람의 위아래 각도가 자리의 범위에서 얼마나 벗어났는지(도). 볼 수 없거나 보지 않을 때는 null.
+ * lookOff는 세로 인상이 범위에서 벗어난 정도다. 턱을 당기면 각도와 세로 인상이 함께 커지므로,
+ * 세로 인상을 범위 밖으로 더 밀어내는 쪽으로는 보지 않는다(둘이 반대로 말하면 끝이 나지 않는다).
+ */
+function personalPitchOff(now: SelfieReading, spot: SelfieSpot, lookOff: number): number | null {
+  if (!spot.pitch || now.pitch == null) return null;
+  const off = outside(now.pitch, spot.pitch);
+  return off === 0 || (off < 0 ? lookOff <= 0 : lookOff >= 0) ? off : null;
+}
+
 export function chooseSelfieInstruction(
   now: SelfieReading, spot: SelfieSpot, saying: SelfieInstruction | null = null,
   config: SelfieConfig = DEFAULT_SELFIE_CONFIG, soft = true, faceLight: Range | null = null,
@@ -293,6 +304,9 @@ export function chooseSelfieInstruction(
       const off = outside(now.look, spot.look);
       // 세로 인상이 범위보다 작으면 아래에서 찍힌 모습(턱이 길고 넓게)이다. 턱을 당기면 위에서 찍힌 모습에 가까워진다.
       if (Math.abs(off) > line('lower', config.lookStart, config.lookStop)) return { instruction: off < 0 ? 'chin-down' : 'chin-up', strength: 'small' };
+      // 내 얼굴에 맞춘 높이에서도 얼굴의 위아래 각도가 기준 사진들과 크게 다르면 턱으로 맞춘다(폰은 이미 내 높이에 있다).
+      const tilt = config.pitchStart != null ? personalPitchOff(now, spot, off) : null;
+      if (tilt != null && Math.abs(tilt) > line('lower', config.pitchStart!, config.pitchStop ?? config.pitchStart! / 2)) return { instruction: tilt < 0 ? 'chin-down' : 'chin-up', strength: 'small' };
     } else if (spot.pitch && now.pitch != null && config.pitchStart != null) {
       // 기준 사진들과 같은 각도로 얼굴이 찍히는지를 바로 견준다. 각도가 범위보다 작으면 카메라가 얼굴을 기준보다 아래에서 보는 것이다.
       const off = outside(now.pitch, spot.pitch);
@@ -357,7 +371,8 @@ export function selfieScoreParts(
     lift: height && now.lift != null ? away(now.lift, height, config.liftStart) : 0,
     size: away(Math.log(now.faceHeight), logs(spot.faceHeight), Math.log(config.sizeStart)),
     place: Math.max(away(now.faceX, spot.faceX, config.placeStart), away(now.faceY, spot.faceY, config.placeStart)),
-    chin: !soft ? 0 : personal && spot.look && now.look != null ? away(now.look, spot.look, config.lookStart)
+    chin: !soft ? 0 : personal && spot.look && now.look != null
+      ? Math.max(away(now.look, spot.look, config.lookStart), config.pitchStart != null && personalPitchOff(now, spot, outside(now.look, spot.look)) != null ? away(now.pitch!, spot.pitch!, config.pitchStart) : 0)
       : spot.pitch && now.pitch != null && config.pitchStart != null ? away(now.pitch, spot.pitch, config.pitchStart)
       : spot.lower && now.lower != null ? away(now.lower, spot.lower, config.lowerStart) : 0,
     roll: soft ? away(now.roll, spot.roll, config.rollStart) : 0,
@@ -376,7 +391,9 @@ export function selfieScore(
   height: Range | null = KIND_LIFT[spot.kind], personal = false,
 ): number {
   const { lift, size, place, chin, roll, yaw, light } = selfieScoreParts(now, spot, config, soft, faceLight, height, personal);
-  return Math.max(0, Math.min(100, Math.round(100 - SCORE_STEP * Math.max(lift, size, place, chin, roll, yaw, LIGHT_SCORE_WEIGHT * light))));
+  const worst = Math.max(lift, size, place, chin, roll, yaw, LIGHT_SCORE_WEIGHT * light), score = Math.round(100 - SCORE_STEP * worst);
+  // 선을 조금이라도 넘었으면 반올림으로 OK 선에 올라가지 않게 한다: OK 선 이상이면 말을 꺼낼 것이 하나도 없다는 뜻이어야 한다.
+  return Math.max(0, Math.min(100, worst > 1 ? Math.min(score, SCORE_OK - 1) : score));
 }
 
 /** 화면에 그릴 목표 얼굴 틀(실제 화면 기준 0~1). 자리의 범위 안에서 지금과 가장 가까운 크기와 위치다. */
