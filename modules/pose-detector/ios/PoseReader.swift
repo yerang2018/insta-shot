@@ -50,7 +50,8 @@ enum PoseReader {
     var challenged = false
 
     /// 앱으로 넘기는 숫자 줄: [가로÷세로, 사람 있음(0/1), x, y, 너비, 높이, 관절 13개 x (x, y, 자신감), 흐림(못 쟀으면 -1), 읽은 부분 x, y, 너비, 높이, 사람 밝기, 배경 밝기(못 쟀으면 -1),
-    ///  얼굴 있음(0/1), 얼굴 x, y, 너비, 높이, 기울기, 좌우 돌림, 위아래(도), 얼굴 품질(0~1, 못 쟀으면 -1), 뒤집힘(0/1)]
+    ///  얼굴 있음(0/1), 얼굴 x, y, 너비, 높이, 기울기, 좌우 돌림, 위아래(도), 얼굴 품질(0~1, 못 쟀으면 -1), 뒤집힘(0/1),
+    ///  얼굴 밝기, 화면 전체 밝기(0~1, 못 쟀으면 -1)]
     /// src/domain/observation-values.ts와 짝이 맞아야 한다.
     var values: [Double] {
       let box = person ?? .zero
@@ -58,12 +59,17 @@ enum PoseReader {
       return head + landmarks.flatMap { [$0?.x ?? 0, $0?.y ?? 0, $0?.confidence ?? 0] } + [blur ?? -1]
         + [content.minX, content.minY, content.width, content.height].map { Double($0) }
         + [light?.person ?? -1, light?.back ?? -1]
-        + faceValues + [mirrored ? 1 : 0]
+        + faceValues + [mirrored ? 1 : 0] + faceLightValues
     }
 
     private var faceValues: [Double] {
       guard let face else { return [0, 0, 0, 0, 0, 0, 0, 0, -1] }
       return [1, face.box.minX, face.box.minY, face.box.width, face.box.height].map { Double($0) } + [face.roll, face.yaw, face.pitch, face.quality ?? -1]
+    }
+
+    private var faceLightValues: [Double] {
+      guard let light = face?.light else { return [-1, -1] }
+      return [light.face, light.frame]
     }
   }
 
@@ -80,6 +86,8 @@ enum PoseReader {
     let pitch: Double
     /// Vision의 얼굴 품질(0~1). 흐리거나 가려지거나 옆을 보면 낮다. 잴 수 없으면 nil.
     var quality: Double? = nil
+    /// 얼굴 틀 안의 평균 밝기와 장면 전체의 평균 밝기(0~1). 잴 수 없으면 nil.
+    var light: (face: Double, frame: Double)? = nil
   }
 
   enum ReadError: LocalizedError {
@@ -111,6 +119,7 @@ enum PoseReader {
     let handler = VNImageRequestHandler(cgImage: photo, orientation: .up, options: [:])
     var reading = try read(handler: handler, frameAspect: aspect, segmentation: .accurate, previous: previous)
     if let person = reading.person { reading.blur = blur(of: photo, person: person); reading.light = light(of: photo, person: person) }
+    if let box = reading.face?.box { reading.face?.light = light(of: photo, person: box, whole: true).map { (face: $0.person, frame: $0.back) } }
     if photo !== image { reading.content = content }
     return reading
   }
@@ -282,7 +291,8 @@ enum PoseReader {
   // MARK: - 밝기
 
   /// 카메라 장면에서 사람 틀 안과 밖의 평균 밝기(0~1). `person`은 회전을 적용한 뒤의 좌표다.
-  static func light(of buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation, person: CGRect) -> (person: Double, back: Double)? {
+  /// `whole`이면 두 번째 값이 틀 밖이 아니라 장면 전체의 평균이다(얼굴 밝기용: 얼굴 안, 화면 전체).
+  static func light(of buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation, person: CGRect, whole: Bool = false) -> (person: Double, back: Double)? {
     let format = CVPixelBufferGetPixelFormatType(buffer)
     let video = format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
     guard video || format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange else { return nil }
@@ -290,13 +300,13 @@ enum PoseReader {
     defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
     guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0), let box = unrotate(person, orientation) else { return nil }
     guard let raw = meanLight(pixels: base.assumingMemoryBound(to: UInt8.self), width: CVPixelBufferGetWidthOfPlane(buffer, 0),
-                              height: CVPixelBufferGetHeightOfPlane(buffer, 0), stride: CVPixelBufferGetBytesPerRowOfPlane(buffer, 0), box: box) else { return nil }
+                              height: CVPixelBufferGetHeightOfPlane(buffer, 0), stride: CVPixelBufferGetBytesPerRowOfPlane(buffer, 0), box: box, whole: whole) else { return nil }
     // 비디오 범위는 밝기를 16~235로 적는다.
     let fix = { (v: Double) in video ? min(1, max(0, (v * 255 - 16) / 219)) : v }
     return (fix(raw.person), fix(raw.back))
   }
 
-  private static func light(of image: CGImage, person: CGRect) -> (person: Double, back: Double)? {
+  static func light(of image: CGImage, person: CGRect, whole: Bool = false) -> (person: Double, back: Double)? {
     let width = 96, height = max(1, Int(Double(image.height) / Double(image.width) * 96))
     var pixels = [UInt8](repeating: 0, count: width * height)
     return pixels.withUnsafeMutableBufferPointer { buffer -> (person: Double, back: Double)? in
@@ -304,12 +314,13 @@ enum PoseReader {
             let context = CGContext(data: base, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
                                     space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
       context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-      return meanLight(pixels: base, width: width, height: height, stride: width, box: person)
+      return meanLight(pixels: base, width: width, height: height, stride: width, box: person, whole: whole)
     }
   }
 
   /// 틀 안과 밖의 평균 밝기. 몇 칸씩 건너뛰며 잰다. 틀 밖이 거의 없으면(화면을 꽉 채운 사람) 밖은 잴 수 없다.
-  private static func meanLight(pixels: UnsafePointer<UInt8>, width: Int, height: Int, stride: Int, box: CGRect) -> (person: Double, back: Double)? {
+  /// `whole`이면 두 번째 값은 장면 전체 평균이고, 틀이 작거나 화면을 꽉 채워도 잰다(안에 칸이 하나라도 있으면).
+  private static func meanLight(pixels: UnsafePointer<UInt8>, width: Int, height: Int, stride: Int, box: CGRect, whole: Bool = false) -> (person: Double, back: Double)? {
     let step = max(1, max(width, height) / 96)
     var inside = 0, insideCount = 0, outside = 0, outsideCount = 0
     var y = 0
@@ -324,6 +335,10 @@ enum PoseReader {
       y += step
     }
     let total = insideCount + outsideCount
+    if whole {
+      guard insideCount > 0 else { return nil }
+      return (Double(inside) / Double(insideCount) / 255, Double(inside + outside) / Double(total) / 255)
+    }
     guard insideCount > total / 50, outsideCount > total / 20 else { return nil }
     return (Double(inside) / Double(insideCount) / 255, Double(outside) / Double(outsideCount) / 255)
   }

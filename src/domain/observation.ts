@@ -44,9 +44,10 @@ export type Observation = {
  * - pitch: Apple Vision 값 그대로. 부호(고개를 들면 +인지 -인지)는 아직 폰에서 확인하지 않았다.
  *   2026-12-26 셀카 7장은 턱을 당긴 사진도 든 사진도 +11~+26이었다. 쓸 때는 절대값보다 사진끼리의 차이로 쓴다.
  * - quality: Vision 얼굴 품질(0~1). 흐리거나 가려지거나 옆을 보면 낮다. 7장은 0.38~0.51.
+ * - light: 얼굴 틀 안의 평균 밝기와 장면 전체의 평균 밝기(0~1). 사람 틀이 화면 전체가 되는 셀카에서도 잴 수 있다.
  * 같은 사진을 좌우로 뒤집어 재면 roll과 yaw는 부호만 바뀌어야 하지만 실제로는 10~15도쯤 흔들린다. 5도 단위의 판정에는 쓰지 않는다.
  */
-export type ObservedFace = { box: NormalizedBox; roll: number; yaw: number; pitch: number; quality?: number };
+export type ObservedFace = { box: NormalizedBox; roll: number; yaw: number; pitch: number; quality?: number; light?: { face: number; frame: number } };
 
 /**
  * 좌우로 뒤집은 관측값. x는 1-x로, 왼쪽·오른쪽 관절은 서로 바꾸고, roll과 yaw는 부호를 바꾼다. pitch와 밝기는 그대로.
