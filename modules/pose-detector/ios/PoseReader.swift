@@ -42,17 +42,44 @@ enum PoseReader {
     var content = CGRect(x: 0, y: 0, width: 1, height: 1)
     /// 사람 틀 안과 밖의 평균 밝기(0~1). 역광인지 보려고 잰다. 잴 수 없으면 nil.
     var light: (person: Double, back: Double)? = nil
+    /// 주인공의 얼굴. 못 찾으면 nil. 각도의 부호는 FaceReading을 본다.
+    var face: FaceReading? = nil
+    /// 이 장면이 좌우로 뒤집혀 들어왔는지(앞 카메라에서 카메라가 알려 주는 값). 좌표와 각도는 들어온 그대로이고 뒤집지 않는다.
+    var mirrored = false
     /// 주인공을 이어서 봤지만, 주인공보다 두 배 넘게 큰 다른 사람이 함께 보였다. 앱으로 넘기지 않고 SubjectTracker만 쓴다.
     var challenged = false
 
-    /// 앱으로 넘기는 숫자 줄: [가로÷세로, 사람 있음(0/1), x, y, 너비, 높이, 관절 13개 x (x, y, 자신감), 흐림(못 쟀으면 -1), 읽은 부분 x, y, 너비, 높이, 사람 밝기, 배경 밝기(못 쟀으면 -1)]
+    /// 앱으로 넘기는 숫자 줄: [가로÷세로, 사람 있음(0/1), x, y, 너비, 높이, 관절 13개 x (x, y, 자신감), 흐림(못 쟀으면 -1), 읽은 부분 x, y, 너비, 높이, 사람 밝기, 배경 밝기(못 쟀으면 -1),
+    ///  얼굴 있음(0/1), 얼굴 x, y, 너비, 높이, 기울기, 좌우 돌림, 위아래(도), 얼굴 품질(0~1, 못 쟀으면 -1), 뒤집힘(0/1)]
+    /// src/domain/observation-values.ts와 짝이 맞아야 한다.
     var values: [Double] {
       let box = person ?? .zero
       let head = [frameAspect, person == nil ? 0 : 1, box.minX, box.minY, box.width, box.height].map { Double($0) }
       return head + landmarks.flatMap { [$0?.x ?? 0, $0?.y ?? 0, $0?.confidence ?? 0] } + [blur ?? -1]
         + [content.minX, content.minY, content.width, content.height].map { Double($0) }
         + [light?.person ?? -1, light?.back ?? -1]
+        + faceValues + [mirrored ? 1 : 0]
     }
+
+    private var faceValues: [Double] {
+      guard let face else { return [0, 0, 0, 0, 0, 0, 0, 0, -1] }
+      return [1, face.box.minX, face.box.minY, face.box.width, face.box.height].map { Double($0) } + [face.roll, face.yaw, face.pitch, face.quality ?? -1]
+    }
+  }
+
+  /// 얼굴 하나. 좌표는 사람 틀과 같이 0~1, 위가 0이다. 각도는 도 단위이고 장면에 보이는 그대로 잰다.
+  /// - roll: 머리 꼭대기가 장면의 오른쪽으로 기울면 +. (Vision의 roll은 반대 부호라 뒤집어 넣는다.)
+  /// - yaw: 코가 장면의 오른쪽을 향하면 +. (Vision과 같다.)
+  /// - pitch: Vision의 값 그대로. 2026-12-26 셀카 7장에서는 턱을 당긴 사진도 든 사진도 모두 +11~+26이라 부호를 아직 확인하지 못했다.
+  ///   폰에서 고개를 들고 숙여 보고 정한다.
+  /// 좌우로 뒤집힌 장면에서는 x가 1-x로, roll과 yaw는 부호가 바뀐다. pitch는 그대로다(같은 7장을 뒤집어 재서 확인).
+  struct FaceReading {
+    let box: CGRect
+    let roll: Double
+    let yaw: Double
+    let pitch: Double
+    /// Vision의 얼굴 품질(0~1). 흐리거나 가려지거나 옆을 보면 낮다. 잴 수 없으면 nil.
+    var quality: Double? = nil
   }
 
   enum ReadError: LocalizedError {
@@ -403,12 +430,15 @@ enum PoseReader {
     previous: CGRect? = nil
   ) throws -> Reading {
     let poseRequest = VNDetectHumanBodyPoseRequest()
+    let faceRequest = VNDetectFaceRectanglesRequest()
+    faceRequest.revision = VNDetectFaceRectanglesRequestRevision3
     let bodyRequest = VNDetectHumanRectanglesRequest()
     bodyRequest.upperBodyOnly = false
     let maskRequest = VNGeneratePersonSegmentationRequest()
     maskRequest.qualityLevel = segmentation
     maskRequest.outputPixelFormat = kCVPixelFormatType_OneComponent8
-    try handler.perform([poseRequest, bodyRequest, maskRequest])
+    try handler.perform([poseRequest, bodyRequest, maskRequest, faceRequest])
+    let faces = faceRequest.results ?? []
 
     let bodies = (bodyRequest.results ?? []).map { flip($0.boundingBox) }
     let poses = (poseRequest.results ?? []).map(landmarks(of:))
@@ -422,8 +452,8 @@ enum PoseReader {
     let same = previous.flatMap { before in candidates.max(by: { overlapRatio($0, before) < overlapRatio($1, before) }).flatMap { overlapRatio($0, before) > 0.4 ? $0 : nil } }
     let kept = same.flatMap { candidate in area(candidate) >= area(largest ?? candidate) * keepShare ? candidate : nil }
     let challenged = kept.flatMap { mine in largest.map { area($0) >= area(mine) * 2 && overlapRatio($0, mine) < 0.3 } } ?? false
-    guard let main = kept ?? largest ?? faceFallback(handler: handler) else {
-      return Reading(frameAspect: frameAspect, person: nil, landmarks: empty)
+    guard let main = kept ?? largest ?? faceFallback(faces: faces) else {
+      return Reading(frameAspect: frameAspect, person: nil, landmarks: empty, face: mainFace(faces, in: nil, handler: handler))
     }
 
     // 주인공과 가장 많이 겹치는 관절 묶음을 고른다. 겹치지 않으면 다른 사람의 관절이라 버린다.
@@ -448,6 +478,7 @@ enum PoseReader {
     let person = silhouette.map { box in poseBox.map { box.union($0) } ?? box } ?? rough
     var reading = Reading(frameAspect: frameAspect, person: person, landmarks: pose)
     reading.challenged = challenged
+    reading.face = mainFace(faces, in: person, handler: handler)
     return reading
   }
 
@@ -455,13 +486,27 @@ enum PoseReader {
   /// 몸 찾기가 실패해도 얼굴은 보이는 사진이 있다(예랑님 '별로인 사진' IMG_2715, 2848). 실루엣이 이 어림을 실제 몸 크기로 넓힌다.
   /// 얼굴이 사진 폭의 이 비율(8%)보다 작으면 쓰지 않는다. 멀리 있는 작은 얼굴은 몸 찾기가 놓친 지나가는 사람일 수 있다.
   private static let minFallbackFace: CGFloat = 0.08
-  private static func faceFallback(handler: VNImageRequestHandler) -> CGRect? {
-    let request = VNDetectFaceRectanglesRequest()
-    guard (try? handler.perform([request])) != nil else { return nil }
-    guard let face = (request.results ?? []).map({ flip($0.boundingBox) }).max(by: { area($0) < area($1) }), face.width >= minFallbackFace else { return nil }
+  private static func faceFallback(faces: [VNFaceObservation]) -> CGRect? {
+    guard let face = faces.map({ flip($0.boundingBox) }).max(by: { area($0) < area($1) }), face.width >= minFallbackFace else { return nil }
     // 어깨까지: 얼굴 폭의 세 배, 얼굴 위 이마부터 얼굴 높이의 두 배 아래까지. 사진 밖은 자른다.
     let guess = CGRect(x: face.midX - face.width * 1.5, y: face.minY - face.height * 0.3, width: face.width * 3, height: face.height * 3.3)
     return guess.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+  }
+
+  /// 주인공의 얼굴: 얼굴 가운데가 사람 틀 안에 있는 얼굴 중 가장 큰 것. 사람을 못 찾았으면 가장 큰 얼굴.
+  /// 얼굴을 찾았을 때만 품질을 한 번 더 잰다(그 얼굴 하나만).
+  private static func mainFace(_ faces: [VNFaceObservation], in person: CGRect?, handler: VNImageRequestHandler) -> FaceReading? {
+    let inside = faces.filter { face in
+      let box = flip(face.boundingBox)
+      return person.map { $0.contains(CGPoint(x: box.midX, y: box.midY)) } ?? true
+    }
+    guard let face = inside.max(by: { area($0.boundingBox) < area($1.boundingBox) }) else { return nil }
+    let degrees = { (value: NSNumber?) in (value?.doubleValue ?? 0) * 180 / .pi }
+    var reading = FaceReading(box: flip(face.boundingBox), roll: -degrees(face.roll), yaw: degrees(face.yaw), pitch: degrees(face.pitch))
+    let quality = VNDetectFaceCaptureQualityRequest()
+    quality.inputFaceObservations = [face]
+    if (try? handler.perform([quality])) != nil, let value = quality.results?.first?.faceCaptureQuality { reading.quality = Double(value) }
+    return reading
   }
 
   /// 직전 주인공이 가장 큰 사람 넓이의 이 비율 이상이면 계속 그 사람을 본다.
