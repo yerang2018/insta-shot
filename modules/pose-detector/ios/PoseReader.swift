@@ -45,6 +45,7 @@ enum PoseReader {
     /// 주인공의 얼굴. 못 찾으면 nil. 각도의 부호는 FaceReading을 본다.
     var face: FaceReading? = nil
     /// 이 장면이 좌우로 뒤집혀 들어왔는지(앞 카메라에서 카메라가 알려 주는 값). 좌표와 각도는 들어온 그대로이고 뒤집지 않는다.
+    /// Frame.isMirrored 그대로: 아직 좌우로 뒤집어야 출력과 같아지면 true(장면이 뒤집혔다는 뜻이 아님).
     var mirrored = false
     /// 주인공을 이어서 봤지만, 주인공보다 두 배 넘게 큰 다른 사람이 함께 보였다. 앱으로 넘기지 않고 SubjectTracker만 쓴다.
     var challenged = false

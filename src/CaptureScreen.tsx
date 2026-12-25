@@ -259,8 +259,9 @@ export default function CaptureScreen({ recommend, theme, startFront, references
       const read = observationFromValues(values);
       if (!read) return;
       lastAspect.current = read.frameAspect;
-      // 앞 카메라 화면은 거울처럼 보인다. 장면이 뒤집히지 않은 채 들어오면 화면에 보이는 대로 좌우를 맞춘다.
-      const seen = read.mirrored === false ? mirrorObservation(read) : read;
+      // 앞 카메라 화면은 거울처럼 보인다. mirrored는 "이 장면을 아직 뒤집어야 화면과 같아진다"는 표시(VisionCamera isMirrored)다.
+      // 지금 설정(enablePhysicalBufferRotation)에서는 장면이 이미 화면처럼 뒤집혀 들어와 늘 false이고, true일 때만 한 번 뒤집는다.
+      const seen = read.mirrored === true ? mirrorObservation(read) : read;
       const tilt = readTilt(gravity.current.x, gravity.current.y, seen.frameAspect, lastRotation.current, gravity.current.z);
       if (tilt.rollDegrees != null) seen.rollDegrees = tilt.rollDegrees;
       if (tilt.pitchDownDegrees != null) seen.pitchDownDegrees = tilt.pitchDownDegrees;
@@ -277,7 +278,7 @@ export default function CaptureScreen({ recommend, theme, startFront, references
         setDebugText(!now ? '얼굴 없음' : [
           `자리 ${output.spot?.id ?? '-'}`, `폰 높이 ${now.lift == null ? '-' : `${now.lift.toFixed(0)}도`}`, `크기 ${Math.round(now.faceHeight * 100)}%`,
           `가로 ${Math.round(now.faceX * 100)}%`, `세로 ${Math.round(now.faceY * 100)}%`, `기울기 ${now.roll.toFixed(0)}도`, `돌림 ${now.yaw.toFixed(0)}도`,
-          `턱 ${now.lower == null ? '-' : now.lower.toFixed(2)}`, `밝기 ${now.light == null ? '-' : now.light.toFixed(2)}`, `뒤집힘 ${read.mirrored == null ? '-' : read.mirrored ? '예' : '아니오'}`,
+          `턱 ${now.lower == null ? '-' : now.lower.toFixed(2)}`, `밝기 ${now.light == null ? '-' : now.light.toFixed(2)}`, `더 뒤집기 ${read.mirrored == null ? '-' : read.mirrored ? '예' : '아니오'}`,
         ].join(' · '));
       }
       return;
