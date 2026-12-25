@@ -113,7 +113,7 @@ export function readFraming(observation: Observation): FramingReading | null {
 const FOOT_ROOM = 0.03;
 
 /** 범위 안에서 지금과 가장 가까운 값. 이미 사진들과 닮은 자리에 있으면 괜히 움직이게 하지 않는다. */
-const nearest = (value: number, [small, , large]: Range) => Math.min(large, Math.max(small, value));
+export const nearest = (value: number, [small, , large]: Range) => Math.min(large, Math.max(small, value));
 
 /** 발까지 나오는 구도는 발이 들어가는 크기까지만 키운다. */
 function nearestSize(torso: number, framing: Framing, noseY: number, below: number | null): number {
@@ -176,7 +176,7 @@ export function compositionRecipe(pick: CompositionPick, table: CompositionTable
  * 카메라가 이보다 더 내려다보면 폰을 낮추라고 한다(도). 인플루언서 사진의 건물 세로선으로 어림한 각도는 선 사진이 모두 10도 아래, 앉은 사진이 20도 아래였고,
  * 예랑님이 별로라고 한 사진은 33장 중 20장이 13도 위였다(아이폰이 사진에 적어 둔 센서 값). 그 사이에 선을 그었다.
  */
-const MAX_PITCH_DOWN: Record<FramingId, number> = { full: 11, cut: 11, sitting: 20 };
+export const MAX_PITCH_DOWN: Record<FramingId, number> = { full: 11, cut: 11, sitting: 20 };
 
 /**
  * 추천 구도를 따라갈 때의 합격선. 크기와 가로 자리는 레퍼런스를 따라 찍을 때와 같고, 포즈는 보지 않는다.
