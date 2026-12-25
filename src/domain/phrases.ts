@@ -1,5 +1,6 @@
 import type { CompositionPick, FramingId, Side } from './compositions.ts';
 import type { ThemeCard } from './themes.ts';
+import type { SelfieInstruction, SelfieKind, SelfieSpot, SelfieStrength } from './selfie.ts';
 import type { ReferenceLens } from './lens.ts';
 import type { CropKind } from './recipe.ts';
 import { poseStrength, type InstructionId, type Strength } from './guidance.ts';
@@ -276,3 +277,53 @@ export function reviewTextFor(review: ShotReview, maxPoints = 2, recommended = f
       : REVIEW_NEXT_PREFIX + phraseForGuidance(review.nextInstruction, review.nextStrength, { poseFocus: review.poseFocus, cropGoal: review.cropGoal, recommended }),
   };
 }
+
+/**
+ * 셀카 안내(앞 카메라) 문장. 방향은 화면에 보이는 그대로다. 앞 카메라 화면은 거울처럼 보이므로 "화면 왼쪽"은 화면에서 본 왼쪽이다.
+ * 폰을 든 사람이 곧 찍히는 사람이라, 뒤 카메라 안내와 달리 폰과 고개를 어떻게 움직일지 바로 말한다.
+ */
+export const SELFIE_PHRASES: Record<SelfieInstruction, string> = {
+  'no-face': '얼굴이 화면에 들어오게 해요',
+  sideways: '세로로 들면 안내가 나와요',
+  picking: '어떤 셀카인지 보고 있어요',
+  'raise-phone': '폰을 조금 더 올려요',
+  'lower-phone': '폰을 조금 내려요',
+  'phone-closer': '폰을 조금 가까이',
+  'phone-farther': '폰을 조금 멀리',
+  'face-left': '얼굴을 화면 왼쪽으로 조금',
+  'face-right': '얼굴을 화면 오른쪽으로 조금',
+  'face-up': '얼굴을 화면 위쪽으로 조금',
+  'face-down': '얼굴을 화면 아래쪽으로 조금',
+  'tilt-phone-more': '폰을 옆으로 더 기울여요',
+  'tilt-phone-less': '폰을 조금 더 세워요',
+  'tilt-head-more': '고개를 살짝 기울여요',
+  'tilt-head-less': '고개를 조금 더 세워요',
+  'angle-up': '고개는 두고 폰만 더 올려요',
+  'angle-down': '고개는 두고 폰만 내려요',
+  'chin-down': '턱을 살짝 당겨요',
+  'chin-up': '턱을 살짝 들어요',
+  'turn-more': '고개를 조금 더 돌려요',
+  'turn-less': '고개를 조금 더 정면으로',
+  'face-dark': '얼굴이 어두워요, 빛을 봐요',
+  'face-bright': '빛이 세요, 살짝 돌아서요',
+  hold: '좋아요, 지금 찍어요',
+};
+
+export const SELFIE_STRONG_PHRASES: Partial<Record<SelfieInstruction, string>> = {
+  'raise-phone': '폰을 훨씬 높이 들어요',
+  'lower-phone': '폰을 훨씬 낮춰요',
+  'phone-closer': '폰을 훨씬 가까이',
+  'phone-farther': '팔을 뻗어 훨씬 멀리',
+};
+
+export function selfiePhrase(instruction: SelfieInstruction, strength: SelfieStrength = 'small'): string {
+  return (strength === 'large' ? SELFIE_STRONG_PHRASES[instruction] : undefined) ?? SELFIE_PHRASES[instruction];
+}
+
+/** 앱이 스스로 고른 셀카 자리의 이름. 사용자가 고르는 것이 아니라 지금 무엇을 기준으로 이끄는지 알려 주는 글이다. */
+export const SELFIE_KIND_NAMES: Record<SelfieKind, string> = {
+  eye: '눈높이보다 살짝 위', high: '위에서 내려 찍기', low: '아래에서 올려 찍기', tilted: '폰을 기울여 가까이', turn: '고개 돌린 옆얼굴',
+};
+export const selfieBasis = (spot: Pick<SelfieSpot, 'kind' | 'count'>) => `${SELFIE_KIND_NAMES[spot.kind]} · 셀카 ${spot.count}장 기준`;
+/** 처음 화면과 점 6개 판에 쓰는 설명. AI가 판단한다고 말하지 않는다. */
+export const selfieTableBasis = (photos: number) => `잘 찍은 셀카 ${photos}장을 재서 만든 기준이에요`;

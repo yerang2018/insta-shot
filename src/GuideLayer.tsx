@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { fitGuideFrame } from './domain/observation';
+import type { NormalizedBox } from './domain/pose-comparison';
 import type { Recipe } from './domain/recipe';
 import type { FigureShape } from './domain/theme-figure';
 import PoseFigure from './PoseFigure';
@@ -16,13 +17,15 @@ const YELLOW = '#FFD60A';
  * 레퍼런스 비율 바깥을 어둡게 덮지 않는다. 기본 카메라에 없는 표시라 예랑님이 빼 달라고 했다(2026-12-20).
  * 폰을 가로로 들면 rotation만큼 돌려 그려서 글자와 틀이 항상 똑바로 보인다.
  */
-export default function GuideLayer({ width, height, frameAspect, rotation, recipe, phrase, ready, rollDegrees, showLevel, limb, figure, debug }: {
+export default function GuideLayer({ width, height, frameAspect, rotation, recipe, phrase, ready, rollDegrees, showLevel, limb, figure, face, debug }: {
   width: number; height: number; frameAspect: number; rotation: ScreenRotation; recipe: Recipe | null;
   phrase: string | null; ready: boolean; rollDegrees: number | null; showLevel: boolean;
   /** 포즈 안내가 가리키는 팔다리(카메라 장면 좌표). */
   limb: LimbLine | null;
   /** 테마의 제안 포즈(레시피 틀 좌표). 옅게 보여 주기만 하고 초록불과는 상관없다. */
   figure?: readonly FigureShape[] | null;
+  /** 셀카 안내의 목표 얼굴 틀(카메라 장면 좌표 0~1). 있으면 레시피의 틀 대신 이것을 그린다. */
+  face?: NormalizedBox | null;
   debug: string | null;
 }) {
   const turned = rotation === 90 || rotation === -90;
@@ -32,10 +35,11 @@ export default function GuideLayer({ width, height, frameAspect, rotation, recip
   const originX = (w - frameW) / 2, originY = (h - frameH) / 2;
   const guide = recipe ? fitGuideFrame(frameAspect, recipe.aspect) : null;
   const box = guide && { left: originX + guide.x * frameW, top: originY + guide.y * frameH, width: guide.width * frameW, height: guide.height * frameH };
-  const target = box && recipe && {
-    left: box.left + recipe.subject.x * box.width, top: box.top + recipe.subject.y * box.height,
-    width: recipe.subject.width * box.width, height: recipe.subject.height * box.height,
-  };
+  const target = face ? { left: originX + face.x * frameW, top: originY + face.y * frameH, width: face.width * frameW, height: face.height * frameH }
+    : box && recipe && {
+      left: box.left + recipe.subject.x * box.width, top: box.top + recipe.subject.y * box.height,
+      width: recipe.subject.width * box.width, height: recipe.subject.height * box.height,
+    };
   const color = ready ? GREEN : '#FFFFFF';
   const level = rollDegrees != null && Math.abs(rollDegrees) < 1;
 
