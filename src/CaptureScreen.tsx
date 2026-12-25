@@ -494,7 +494,7 @@ export default function CaptureScreen({ recommend, theme, references, active, re
         {theme.cards.map((card) => <CardTile key={card.id} name={names[card.id] ?? card.id} note={cardWish == null && card.id === shownCard?.id ? '지금 추천' : `사진 ${card.count}장`} on={cardWish === card.id}
           shapes={cardShapes(card)} onPress={() => { onSettings({ cardWish: card.id }); setPicker(false); }} />)}
       </ScrollView>
-      <Text style={s.pickerStatus}>{FIGURE_NOTE}</Text>
+      <Text style={s.pickerStatus} lineBreakStrategyIOS="hangul-word">{FIGURE_NOTE}</Text>
       <Text style={[s.pickerStatus, { marginTop: 4 }]}>{themeBasis(theme.id, theme.photos)}</Text>
     </Sheet>}
 

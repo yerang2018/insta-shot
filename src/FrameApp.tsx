@@ -197,7 +197,7 @@ function FrameApp() {
               onPress={() => { setCameraSettings((old) => ({ ...old, cardWish: null })); dispatch({ type: 'open-theme', themeId: one.id }); }} />)}
             <ThemeTile name="아무 데서나" label="테마 없이 추천 구도로 찍기" note={`사진 ${COMPOSITION_TABLE.photos}장 기준`} shapes={ANYWHERE_SHAPES} disabled={busy} onPress={() => dispatch({ type: 'open-recommend' })} />
           </ScrollView>
-          <Text style={s.recommendNote}>인플루언서 사진을 재서 만든 구도로 안내해요. 그림은 제안 포즈예요.</Text>
+          <Text style={s.recommendNote} lineBreakStrategyIOS="hangul-word">인플루언서 사진을 재서 만든 구도로 안내해요. 그림은 제안 포즈예요.</Text>
         </View>
         <Text style={s.privacyNote}>사진은 폰 안에서만 읽고, 밖으로 보내지 않아요.</Text>
       </ScrollView>}
