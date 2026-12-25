@@ -2,7 +2,7 @@ import { COMPOSITION_ASPECT, nearest, type Range } from './compositions.ts';
 import { DEFAULT_SESSION_TIMING, type SessionTiming } from './guidance-session.ts';
 import type { Observation } from './observation.ts';
 import type { NormalizedBox } from './pose-comparison.ts';
-import { lookIndex, type LookScale, type LookShape } from './selfie-look.ts';
+import { lookIndex, usablePitch, type LookScale, type LookShape } from './selfie-look.ts';
 
 /**
  * 셀카 안내(앞 카메라, DESIGN.md 12-3번).
@@ -45,6 +45,10 @@ export type SelfieSpot = {
   lower: Range | null;
   /** 세로 인상(selfie-look.ts)의 범위. 얼굴 점을 잰 사진이 없는 자리는 null이거나 없다. */
   look?: Range | null;
+  /** 얼굴의 위아래 각도(도, 카메라가 얼굴을 위에서 보면 +)의 범위. 세로 인상에 이미 들어 있고, 여기 값은 무엇을 배웠는지 보여 주는 데 쓴다. */
+  pitch?: Range | null;
+  /** 이 자리의 사진 가운데 예랑님이 "기준이 될 셀카"로 고른 사진 수. */
+  standard?: number;
 };
 
 /** faceLight는 쓴 사진 전체에서 얼굴 밝기(0~1)의 [가장 어두운 값, 가운데, 가장 밝은 값]. 못 쟀으면 null. */
@@ -69,6 +73,8 @@ export type SelfieReading = {
   lower: number | null;
   /** 세로 인상(selfie-look.ts). 눈금을 주지 않았거나 얼굴 점을 믿기 어려우면(많이 돌리거나 기울인 얼굴) null. */
   look: number | null;
+  /** 얼굴의 위아래 각도(도, 카메라가 얼굴을 위에서 보면 +). 못 쟀으면 null이거나 없다. */
+  pitch?: number | null;
   /** 폰이 얼굴보다 몇 도 위에 있는지. 폰을 크게 기울였거나 눕혀 들었으면 알 수 없어 null. */
   lift: number | null;
   /** 폰이 옆으로 기운 정도(도, 부호 없음). 센서 값이 없으면 null. */
@@ -102,8 +108,11 @@ export function readSelfie(observation: Observation, scale: LookScale | null = n
   const fit = frameAspect > 0 && frameAspect < 1 ? COMPOSITION_ASPECT / frameAspect : 1;
   const light = face.light && Number.isFinite(face.light.face) && face.light.face >= 0 ? face.light.face : null;
   const lower = face.shape && Number.isFinite(face.shape.lower) && face.shape.lower > 0 ? face.shape.lower : null;
-  const look = scale && lower != null && Math.abs(face.yaw) < MAX_ANGLE_FOR_LOOK && Math.abs(face.roll) < MAX_ANGLE_FOR_LOOK ? lookIndex(face.shape as LookShape, scale) : null;
-  return { faceHeight: face.box.height * fit, faceWidth: face.box.width, faceX, faceY: 0.5 + (faceY - 0.5) * fit, roll: face.roll, yaw: face.yaw, scale: fit, light, lower, look, lift, phoneRoll: roll != null && Number.isFinite(roll) ? Math.abs(roll) : null };
+  const look = scale && lower != null && Math.abs(face.yaw) < MAX_ANGLE_FOR_LOOK && Math.abs(face.roll) < MAX_ANGLE_FOR_LOOK ? lookIndex({ ...(face.shape as LookShape), pitch: face.pitch }, scale) : null;
+  return {
+    faceHeight: face.box.height * fit, faceWidth: face.box.width, faceX, faceY: 0.5 + (faceY - 0.5) * fit, roll: face.roll, yaw: face.yaw, scale: fit, light, lower, look,
+    pitch: usablePitch(face.pitch) ? face.pitch : null, lift, phoneRoll: roll != null && Number.isFinite(roll) ? Math.abs(roll) : null,
+  };
 }
 
 /** 폰을 가로로 눕혀 들었는지. 화면이 세로로 고정돼 있어 얼굴이 옆으로 누워 보이고, 그런 셀카는 아직 기준이 없다. */
@@ -121,8 +130,12 @@ export function flipSpot(spot: SelfieSpot): SelfieSpot {
 
 /** 거리를 견주는 단위. 이만큼 움직이는 것을 서로 비슷한 수고로 본다: 폰 높이 12도, 얼굴 크기 1.3배, 자리 화면의 20%, 기울기 25도, 돌리기 30도. */
 const LIFT_STEP = 12, SIZE_STEP = 1.3, PLACE_STEP = 0.2, ROLL_STEP = 25, YAW_STEP = 30;
-/** 얼굴 자리는 폰을 살짝만 돌려도 바뀌니 가볍게 본다. 얼굴 각도는 재는 값이 흔들리고 초록불에서도 느슨하게만 보니 자리를 고를 때도 가볍게 본다. */
-const PLACE_WEIGHT = 0.5, ANGLE_WEIGHT = 0.5;
+/**
+ * 얼굴 자리는 폰을 살짝만 돌려도 바뀌니 가볍게 본다.
+ * 얼굴 각도는 다른 것과 같은 무게로 본다: 기준 셀카 43장을 네 번씩 다시 재 보니 기울기와 돌림은 2~4도밖에 흔들리지 않았다(2026-12-26).
+ * 가볍게 봤을 때는 폰을 기울여 찍은 기준 셀카처럼 들어도 눈높이 자리로 끌려갔다.
+ */
+const PLACE_WEIGHT = 0.5, ANGLE_WEIGHT = 1;
 /**
  * 사진이 많은 자리가 끌어당기는 힘. 거리에서 PULL × ln(사진 수)를 빼 준다.
  * 13장 자리와 3장 자리 사이에서는 13장 쪽이 한 단위(폰 높이 12도)쯤 더 멀어도 그쪽으로 이끈다.
@@ -149,13 +162,13 @@ export function spotGap(now: SelfieReading, spot: SelfieSpot, height: Range | nu
  * 이미 그 자리의 사진들처럼 들고 있다고 보는 거리. 그런 자리가 있으면 사진이 더 많은 다른 자리로 끌고 가지 않는다(일부러 그렇게 찍는 것으로 본다).
  * 지금 이끌고 있는 자리는 조금 벗어나도(KEEP) 그대로 둬서, 경계에서 자리가 왔다 갔다 하지 않게 한다.
  */
-const INSIDE = 0.15, INSIDE_KEEP = 0.45;
+const INSIDE = 0.3, INSIDE_KEEP = 0.6;
 
 /** gaps는 [그대로, 좌우로 뒤집었을 때]의 거리. flipped는 뒤집은 쪽이 더 가까운지. inside는 이미 그 자리처럼 들고 있는지. */
 export type SpotChoice = { spot: SelfieSpot; flipped: boolean; inside: boolean; score: number; gaps: [number, number] };
 
 /**
- * 고를 순서. 이미 그 자리처럼 들고 있는 자리가 먼저고, 그다음은 score(거리 - 사진 수가 끌어당기는 힘)가 작은 순서다.
+ * 고를 순서. 이미 그 자리처럼 들고 있는 자리가 먼저고(그런 자리가 여럿이면 지금 이끌고 있는 자리가 먼저), 그다음은 score(거리 - 사진 수가 끌어당기는 힘)가 작은 순서다.
  * 좌우를 뒤집은 쪽이 더 가까우면 그쪽을 쓴다. keepId는 지금 이끌고 있는 자리.
  */
 export function rankSpots(now: SelfieReading, table: SelfieTable, keepId: string | null = null, heights: SelfieHeights | null = null): SpotChoice[] {
@@ -166,7 +179,8 @@ export function rankSpots(now: SelfieReading, table: SelfieTable, keepId: string
       spot, flipped: mirrored < straight, inside: gap <= (spot.id === keepId ? INSIDE_KEEP : INSIDE),
       score: gap - PULL * Math.log(Math.max(1, spot.count)), gaps: [straight, mirrored] as [number, number], index,
     };
-  }).sort((a, b) => Number(b.inside) - Number(a.inside) || a.score - b.score || b.spot.count - a.spot.count || a.index - b.index)
+  }).sort((a, b) => Number(b.inside) - Number(a.inside) || Number(b.inside && b.spot.id === keepId) - Number(a.inside && a.spot.id === keepId)
+    || a.score - b.score || b.spot.count - a.spot.count || a.index - b.index)
     .map(({ index: _index, ...choice }) => choice);
 }
 
@@ -194,7 +208,8 @@ export const selfieAxis = (instruction: SelfieInstruction): Axis | null => AXES[
 
 /**
  * 합격선. 말을 꺼내는 선(start)과 거두는 선(stop)을 따로 둬서 문장이 깜빡이지 않게 한다.
- * 얼굴 각도는 같은 사진을 뒤집어 재도 10~15도 흔들려서 느슨하게만 본다.
+ * 얼굴 각도와 세로 인상은 기준 셀카의 각도와 비율을 정확히 따르게 하려고 조였다(예랑님 2026-12-26 "비율, 각도를 최대한 정확하게").
+ * 같은 사진을 네 번 다시 재면 기울기·돌림은 2~4도, 세로 인상은 0.1쯤 흔들린다. 선은 그 세 배쯤이다. 움직이는 화면에서는 더 흔들릴 수 있어 폰에서 확인해야 한다.
  */
 export type SelfieConfig = {
   /** 폰 높이(도). */
@@ -217,6 +232,11 @@ export type SelfieConfig = {
   lightStart: number; lightStop: number;
   /** 세로 인상이 자리의 범위를 이만큼 넘게 벗어나야 말한다(기준 사진들의 퍼진 정도가 단위). 내 얼굴을 알려 준 뒤에만 쓴다. */
   lookStart: number; lookStop: number;
+  /**
+   * 얼굴의 위아래 각도가 자리의 범위를 이만큼 넘게 벗어나야 말한다(도). 내 얼굴을 알려 주지 않은 사람에게 턱 쪽 비율 대신 쓴다.
+   * 같은 사진을 좌우로 뒤집어 읽으면 얼굴마다 4도쯤(크게는 10도) 달라져서 넉넉히 둔다. 없으면 각도를 보지 않고 턱 쪽 비율을 본다.
+   */
+  pitchStart?: number; pitchStop?: number;
 };
 
 export const DEFAULT_SELFIE_CONFIG: SelfieConfig = {
@@ -224,19 +244,21 @@ export const DEFAULT_SELFIE_CONFIG: SelfieConfig = {
   liftStart: 3, liftStop: 0.5, liftLarge: 18,
   sizeStart: 1.15, sizeStop: 1.08, sizeLarge: 1.5,
   placeStart: 0.06, placeStop: 0.035,
-  rollStart: 18, rollStop: 10, yawStart: 22, yawStop: 12,
+  rollStart: 10, rollStop: 5, yawStart: 12, yawStop: 6,
   phoneTilt: 40, phoneTilted: 20,
   lowerStart: 0.1, lowerStop: 0.05, lowerRoom: 3,
   lightStart: 0.08, lightStop: 0.04,
-  lookStart: 0.6, lookStop: 0.3,
+  lookStart: 0.45, lookStop: 0.25,
+  pitchStart: 7, pitchStop: 4,
 };
 
 /**
  * 고른 자리에 맞추려면 지금 무엇을 고쳐야 하는지 하나만 고른다.
  * 순서: 폰 높이 → 거리 → 얼굴 자리 → 턱 쪽 비율 → 기울기 → 돌리기 → 밝기. 큰 것부터 맞춰야 작은 것이 따라온다.
  * saying은 지금 화면에 떠 있는 안내. soft가 false면 턱 쪽 비율, 얼굴 각도, 밝기는 보지 않는다. faceLight는 표에 적힌 얼굴 밝기 범위.
- * height는 이 자리의 폰 높이 범위다. personal이면 그 높이가 이 사람 얼굴에 맞춰 구한 것이라, 턱 쪽 비율 대신 세로 인상으로 턱만 다듬는다
+ * height는 이 자리의 폰 높이 범위다. personal이면 그 높이가 이 사람 얼굴에 맞춰 구한 것이라, 세로 인상으로 턱만 다듬는다
  * (폰 높이는 이미 그 얼굴이 기준처럼 찍히는 곳이므로 폰을 더 움직이라고 하지 않는다).
+ * personal이 아니면 얼굴의 위아래 각도를 자리의 범위와 견주고(폰을 더 움직일 여유가 있으면 폰을, 없으면 턱을), 각도를 못 쟀을 때만 턱 쪽 비율을 본다.
  */
 export function chooseSelfieInstruction(
   now: SelfieReading, spot: SelfieSpot, saying: SelfieInstruction | null = null,
@@ -271,6 +293,14 @@ export function chooseSelfieInstruction(
       const off = outside(now.look, spot.look);
       // 세로 인상이 범위보다 작으면 아래에서 찍힌 모습(턱이 길고 넓게)이다. 턱을 당기면 위에서 찍힌 모습에 가까워진다.
       if (Math.abs(off) > line('lower', config.lookStart, config.lookStop)) return { instruction: off < 0 ? 'chin-down' : 'chin-up', strength: 'small' };
+    } else if (spot.pitch && now.pitch != null && config.pitchStart != null) {
+      // 기준 사진들과 같은 각도로 얼굴이 찍히는지를 바로 견준다. 각도가 범위보다 작으면 카메라가 얼굴을 기준보다 아래에서 보는 것이다.
+      const off = outside(now.pitch, spot.pitch);
+      if (Math.abs(off) > line('lower', config.pitchStart, config.pitchStop ?? config.pitchStart / 2)) {
+        const room = height && now.lift != null ? (off < 0 ? height[2] - now.lift : now.lift - height[0]) : 0;
+        const byPhone = room > config.lowerRoom;
+        return { instruction: off < 0 ? (byPhone ? 'angle-up' : 'chin-down') : (byPhone ? 'angle-down' : 'chin-up'), strength: 'small' };
+      }
     } else if (spot.lower && now.lower != null) {
       const off = outside(now.lower, spot.lower);
       if (Math.abs(off) > line('lower', config.lowerStart, config.lowerStop)) {
@@ -302,33 +332,51 @@ export function chooseSelfieInstruction(
 
 /** 이 점수부터 OK(초록불)다. 예랑님이 든 예(95% 이상 부합)를 그대로 쓴다. 폰에서 써 보고 다시 맞춘다. */
 export const SCORE_OK = 95;
-/** 고칠 것 하나가 말을 꺼내는 선에 딱 걸렸을 때 깎이는 점수. 그래서 그때 점수가 SCORE_OK가 된다. */
+/** 가장 많이 벗어난 것 하나가 말을 꺼내는 선에 딱 걸렸을 때 깎이는 점수. 그래서 그때 점수가 SCORE_OK가 된다. */
 const SCORE_STEP = 100 - SCORE_OK;
-/** 턱(세로 인상), 기울기, 돌림, 밝기는 값이 흔들리거나 못 바꾸는 것이라 가볍게만 깎는다. */
-const SOFT_SCORE_WEIGHT = 0.25;
+/** 밝기는 바꿀 수 없는 곳도 있어서 절반만 본다. */
+const LIGHT_SCORE_WEIGHT = 0.5;
 
 /**
- * 기준에 얼마나 가까운지(0~100). 얼굴 점수가 아니라 "이 자리의 잘 찍은 셀카들처럼 찍히고 있는가"다.
- * 고칠 것마다 "말을 꺼내는 선"을 1로 잡아 벗어난 정도를 재고, 한데 모아 100에서 뺀다. 다 범위 안이면 100이다.
- * 인자는 chooseSelfieInstruction과 같다.
+ * 점수를 깎는 몫. 고칠 것마다 그 자리 사진들의 한가운데에서 얼마나 떨어졌는지를 잰다.
+ * 한가운데면 0, 사진들의 범위 끝을 지나 "말을 꺼내는 선"에 닿으면 1이다. 그래서 모두 1 이하면 고칠 것이 없는 것이다.
+ */
+export type SelfieScoreParts = { lift: number; size: number; place: number; chin: number; roll: number; yaw: number; light: number };
+
+/** 한가운데에서 떨어진 거리 ÷ (그쪽 범위 끝까지의 거리 + 말을 꺼내는 선). */
+const away = (value: number, [small, middle, large]: Range, start: number) => Math.abs(value - middle) / ((value < middle ? middle - small : large - middle) + start);
+
+/** 인자는 chooseSelfieInstruction과 같다. soft가 false면 턱(세로 인상), 기울기, 돌림, 밝기는 0이다. */
+export function selfieScoreParts(
+  now: SelfieReading, spot: SelfieSpot, config: SelfieConfig = DEFAULT_SELFIE_CONFIG, soft = true, faceLight: Range | null = null,
+  height: Range | null = KIND_LIFT[spot.kind], personal = false,
+): SelfieScoreParts {
+  // 크기는 배수로 견준다(로그).
+  const logs = (range: Range): Range => [Math.log(range[0]), Math.log(range[1]), Math.log(range[2])];
+  return {
+    lift: height && now.lift != null ? away(now.lift, height, config.liftStart) : 0,
+    size: away(Math.log(now.faceHeight), logs(spot.faceHeight), Math.log(config.sizeStart)),
+    place: Math.max(away(now.faceX, spot.faceX, config.placeStart), away(now.faceY, spot.faceY, config.placeStart)),
+    chin: !soft ? 0 : personal && spot.look && now.look != null ? away(now.look, spot.look, config.lookStart)
+      : spot.pitch && now.pitch != null && config.pitchStart != null ? away(now.pitch, spot.pitch, config.pitchStart)
+      : spot.lower && now.lower != null ? away(now.lower, spot.lower, config.lowerStart) : 0,
+    roll: soft ? away(now.roll, spot.roll, config.rollStart) : 0,
+    yaw: soft ? away(now.yaw, spot.yaw, config.yawStart) : 0,
+    light: soft && faceLight && now.light != null ? away(now.light, faceLight, config.lightStart) : 0,
+  };
+}
+
+/**
+ * 기준에 얼마나 가까운지(0~100). 얼굴 점수가 아니라 "이 자리의 기준 셀카들처럼 찍히고 있는가"다.
+ * 가장 많이 벗어난 것 하나로 정한다: 모두 사진들의 한가운데면 100, 가장 벗어난 것이 말을 꺼내는 선에 닿으면 SCORE_OK(95), 그 두 배면 90이다.
+ * 그래서 SCORE_OK 이상이면 고칠 것이 하나도 없는 것이고, 그 위에서는 기준 셀카들의 한가운데에 가까울수록 오른다.
  */
 export function selfieScore(
   now: SelfieReading, spot: SelfieSpot, config: SelfieConfig = DEFAULT_SELFIE_CONFIG, soft = true, faceLight: Range | null = null,
   height: Range | null = KIND_LIFT[spot.kind], personal = false,
 ): number {
-  const lift = height && now.lift != null ? Math.abs(outside(now.lift, height)) / config.liftStart : 0;
-  const ratio = now.faceHeight / nearest(now.faceHeight, spot.faceHeight);
-  const size = Math.abs(Math.log(ratio)) / Math.log(config.sizeStart);
-  const place = Math.max(Math.abs(outside(now.faceX, spot.faceX)), Math.abs(outside(now.faceY, spot.faceY))) / config.placeStart;
-  let rest = 0;
-  if (soft) {
-    const chin = personal && spot.look && now.look != null ? Math.abs(outside(now.look, spot.look)) / config.lookStart
-      : spot.lower && now.lower != null ? Math.abs(outside(now.lower, spot.lower)) / config.lowerStart : 0;
-    const roll = Math.abs(outside(now.roll, spot.roll)) / config.rollStart, yaw = Math.abs(outside(now.yaw, spot.yaw)) / config.yawStart;
-    const light = faceLight && now.light != null ? Math.abs(outside(now.light, faceLight)) / config.lightStart : 0;
-    rest = SOFT_SCORE_WEIGHT * (chin ** 2 + roll ** 2 + yaw ** 2 + light ** 2);
-  }
-  return Math.max(0, Math.min(100, Math.round(100 - SCORE_STEP * Math.sqrt(lift ** 2 + size ** 2 + place ** 2 + rest))));
+  const { lift, size, place, chin, roll, yaw, light } = selfieScoreParts(now, spot, config, soft, faceLight, height, personal);
+  return Math.max(0, Math.min(100, Math.round(100 - SCORE_STEP * Math.max(lift, size, place, chin, roll, yaw, LIGHT_SCORE_WEIGHT * light))));
 }
 
 /** 화면에 그릴 목표 얼굴 틀(실제 화면 기준 0~1). 자리의 범위 안에서 지금과 가장 가까운 크기와 위치다. */
@@ -367,8 +415,11 @@ const SWITCH_INSIDE_MS = 600;
 const SWITCH_MARGIN = 0.3;
 /** 같은 자리의 좌우도 반대쪽이 이만큼 더 가까워야 바꾼다. 얼굴이 한가운데 있을 때 왼쪽·오른쪽 안내가 번갈아 뜨지 않게 한다. */
 const FLIP_MARGIN = 0.15;
-/** 얼굴 각도와 밝기 안내를 이만큼 말해도 그대로면 그만 말한다. 각도 값이 흔들려서 맞게 했는데도 틀렸다고 읽힐 수 있고, 빛은 바꿀 수 없는 곳도 있다. */
-const SOFT_GIVE_UP_MS = 8000;
+/**
+ * 밝기 안내를 이어서 이만큼 말해도 그대로면 그만 말한다. 빛은 바꿀 수 없는 곳도 있다.
+ * 얼굴 각도(위아래, 기울기, 돌림)는 그만두지 않는다: 기준 셀카와 각도가 다른데 초록불을 주면 OK가 뜻이 없어진다.
+ */
+const LIGHT_GIVE_UP_MS = 8000;
 /** 장면이 이만큼 끊기면 이어진 촬영으로 보지 않는다. */
 const FRAME_GAP_MS = 1500;
 
@@ -388,11 +439,11 @@ export function createSelfieSession(
   let displayed: SelfieChoice | null = null;
   let candidate: string | null = null, candidateSinceMs = 0;
   let holdSinceMs: number | null = null;
-  let softSinceMs: number | null = null, softWaived = false;
+  let lightSinceMs: number | null = null, lightWaived = false;
 
   function reset() {
     smoothed = null; lastUpdateMs = null; lastSeenMs = null; seenSinceMs = null; pick = null; rival = null;
-    displayed = null; candidate = null; holdSinceMs = null; softSinceMs = null; softWaived = false;
+    displayed = null; candidate = null; holdSinceMs = null; lightSinceMs = null; lightWaived = false;
   }
 
   function smooth(now: SelfieReading, elapsedMs: number): SelfieReading {
@@ -402,7 +453,7 @@ export function createSelfieSession(
     const next = { ...now };
     for (const key of KEYS) next[key] = smoothed[key] + (now[key] - smoothed[key]) * (key === 'roll' || key === 'yaw' ? slow : weight);
     next.lift = blend(smoothed.lift, now.lift, weight); next.phoneRoll = blend(smoothed.phoneRoll, now.phoneRoll, weight); next.light = blend(smoothed.light, now.light, slow); next.lower = blend(smoothed.lower, now.lower, slow);
-    next.look = blend(smoothed.look, now.look, slow);
+    next.look = blend(smoothed.look, now.look, slow); next.pitch = blend(smoothed.pitch ?? null, now.pitch ?? null, slow);
     return next;
   }
 
@@ -412,7 +463,7 @@ export function createSelfieSession(
     const best = ranked[0];
     if (!best) return null;
     const take = (choice: SpotChoice) => {
-      pick = { id: choice.spot.id, flipped: choice.flipped }; rival = null; softSinceMs = null; softWaived = false;
+      pick = { id: choice.spot.id, flipped: choice.flipped }; rival = null; lightSinceMs = null; lightWaived = false;
       return choice.flipped ? flipSpot(choice.spot) : choice.spot;
     };
     if (!pick) return seenSinceMs == null || nowMs - seenSinceMs < FIRST_PICK_MS ? null : take(best);
@@ -436,7 +487,7 @@ export function createSelfieSession(
     const raw = heldSideways(observation) ? null : readSelfie(observation, table.look ?? null);
     if (!raw) {
       const gone = lastSeenMs == null ? Infinity : nowMs - lastSeenMs;
-      if (gone >= GONE_RESET_MS) { pick = null; rival = null; softWaived = false; softSinceMs = null; }
+      if (gone >= GONE_RESET_MS) { pick = null; rival = null; lightWaived = false; lightSinceMs = null; }
       seenSinceMs = null;
       // 얼굴을 잠깐 놓친 것이면 직전 안내를 그대로 둔다.
       if (gone < timing.lostGraceMs && displayed) return { ...displayed, ready: false, spot: null, target: null, reading: smoothed, score: null, personal: false };
@@ -455,12 +506,16 @@ export function createSelfieSession(
 
     const height = heightOf(spot, heights), personal = heights?.[spot.id] != null;
     const saying = displayed && selfieAxis(displayed.instruction) ? displayed.instruction : null;
-    let wanted = chooseSelfieInstruction(smoothed, spot, saying, config, !softWaived, table.faceLight, height, personal);
+    let wanted = chooseSelfieInstruction(smoothed, spot, saying, config, true, lightWaived ? null : table.faceLight, height, personal);
     const axis = selfieAxis(wanted.instruction);
-    if (axis != null && SOFT.includes(axis)) {
-      if (softSinceMs == null) softSinceMs = nowMs;
-      else if (nowMs - softSinceMs >= SOFT_GIVE_UP_MS) { softWaived = true; wanted = chooseSelfieInstruction(smoothed, spot, saying, config, false, null, height, personal); }
-    } else if (axis != null) { softSinceMs = null; softWaived = false; }
+    if (axis === 'light') {
+      if (lightSinceMs == null) lightSinceMs = nowMs;
+      else if (nowMs - lightSinceMs >= LIGHT_GIVE_UP_MS) { lightWaived = true; wanted = chooseSelfieInstruction(smoothed, spot, saying, config, true, null, height, personal); }
+    } else {
+      lightSinceMs = null;
+      // 폰을 옮기라는 말이 나왔으면 빛도 달라졌을 수 있으니 밝기를 다시 본다.
+      if (axis != null && !SOFT.includes(axis)) lightWaived = false;
+    }
 
     // 새 안내는 잠깐 이어져야 바꾼다. 다 맞아서 거두는 것은 더 빨리 한다.
     if (!displayed || selfieAxis(displayed.instruction) == null && displayed.instruction !== 'hold') { displayed = wanted; candidate = null; }
@@ -476,10 +531,10 @@ export function createSelfieSession(
     if (displayed.instruction === 'hold') { if (holdSinceMs == null) holdSinceMs = nowMs; } else holdSinceMs = null;
     const ready = holdSinceMs != null && nowMs - holdSinceMs >= timing.readyDelayMs;
     // 점수와 초록불이 서로 다른 말을 하지 않게 맞춘다: 초록불이면 OK 선 이상, 아니면 그 아래.
-    const raw100 = selfieScore(smoothed, spot, config, !softWaived, table.faceLight, height, personal);
+    const raw100 = selfieScore(smoothed, spot, config, true, lightWaived ? null : table.faceLight, height, personal);
     const score = ready ? Math.max(SCORE_OK, raw100) : Math.min(SCORE_OK - 1, raw100);
     return { ...displayed, ready, spot, target: selfieTarget(smoothed, spot), reading: smoothed, score, personal };
   }
 
-  return { update, reset, setHeights(next) { heights = next; pick = null; rival = null; softSinceMs = null; softWaived = false; } };
+  return { update, reset, setHeights(next) { heights = next; pick = null; rival = null; lightSinceMs = null; lightWaived = false; } };
 }

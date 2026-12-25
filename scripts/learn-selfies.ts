@@ -8,28 +8,38 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { COMPOSITION_ASPECT, type Range } from '../src/domain/compositions.ts';
 import type { SelfieKind, SelfieSpot, SelfieTable } from '../src/domain/selfie.ts';
-import { lookIndex, type LookScale } from '../src/domain/selfie-look.ts';
+import { lookIndex, usablePitch, type LookScale } from '../src/domain/selfie-look.ts';
 import { quantile } from './learn-compositions.ts';
 
 /**
  * 읽은 값 한 장. face는 사진 부분만 잘라 낸 것 기준의 얼굴 틀 [x, y, 너비, 높이](0~1), a는 가로 ÷ 세로.
  * kind는 폰을 어디에 들고 찍었는지로, 레퍼런스에 붙은 설명과 사진을 보고 사람이 적는다(사진에서는 폰 높이를 잴 수 없다).
  * light는 [얼굴 밝기, 화면 전체 밝기], lower는 보이는 턱 쪽 길이 비율(입~턱 ÷ 눈~입). skip이 있으면 쓰지 않는다(거울 셀카, 가로 사진, 셀카가 아닌 사진).
- * jaw, noseL, eyeMouth는 폰 높이에 따라 바뀌는 나머지 비율이다(selfie-look.ts).
+ * jaw, noseL, eyeMouth는 폰 높이에 따라 바뀌는 나머지 비율이고, pitch는 얼굴의 위아래 각도다(selfie-look.ts).
  */
 export type SelfiePhoto = {
   kind: SelfieKind; a: number; face: [number, number, number, number]; roll: number; yaw: number;
   light?: [number, number] | null; lower?: number | null; quality?: number; skip?: string;
   jaw?: number | null; noseL?: number | null; eyeMouth?: number | null;
-  /** 예랑님이 "기준이 될 셀카"로 고른 사진(2026-12-26). 찍힌 비율의 기준(세로 인상, 턱 쪽 비율)은 이 사진들에서 낸다. */
+  pitch?: number | null;
+  /** 예랑님이 "기준이 될 셀카"로 고른 사진(2026-12-26). 자리에 이런 사진이 3장 이상이면 그 자리의 기준은 모두 이 사진들에서만 낸다. */
   standard?: boolean;
+  /**
+   * 얼굴 크기와 자리를 믿을 수 없는 까닭(얼굴이 화면을 꽉 채움, 사진 가장자리에서 잘림, 가로 사진).
+   * 이런 사진은 크기·자리 기준에서만 빼고, 각도와 찍힌 비율의 기준에는 넣는다.
+   */
+  noPlace?: string;
 };
 
 type Measured = {
   kind: SelfieKind; faceHeight: number; faceX: number; faceY: number; roll: number; yaw: number; light: number | null; lower: number | null;
-  /** 세로 인상에 쓸 비율. 얼굴 점을 믿기 어려운 사진(품질이 낮거나 많이 돌리거나 기울인 얼굴)은 null. */
-  shape: { lower: number; jaw: number | null; noseL: number | null; eyeMouth: number | null } | null;
+  /** 세로 인상에 쓸 비율과 각도. 얼굴 점을 믿기 어려운 사진(품질이 낮거나 많이 돌리거나 기울인 얼굴)은 null. */
+  shape: { lower: number; jaw: number | null; noseL: number | null; eyeMouth: number | null; pitch: number | null } | null;
+  /** 얼굴의 위아래 각도(도). 못 쟀으면 null. */
+  pitch: number | null;
   standard: boolean;
+  /** 얼굴 크기와 자리를 기준에 쓸 수 있는지. */
+  place: boolean;
 };
 
 /** 보여 줄 순서. */
@@ -51,12 +61,14 @@ const MIN_SHAPE_QUALITY = 0.3;
 const MAX_LOOK_ANGLE = 45;
 /** 세로 인상 범위의 최소 폭(기준 사진들의 퍼진 정도가 단위). 같은 사진을 뒤집어 읽어도 이 절반쯤은 흔들린다. 3장 이상, 2장, 1장 순. */
 const MIN_LOOK = [0.5, 0.7, 0.9];
+/** 얼굴 위아래 각도 범위의 최소 폭(도). 같은 순서. 같은 사진을 좌우로 뒤집어 읽으면 4도쯤 흔들려서 5도보다 좁히지 않는다. */
+const MIN_PITCH = [5, 7, 9];
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
-/** 한 장을 3:4 화면 기준으로 옮기고, 얼굴을 돌리거나 기울인 쪽이 +가 되게 좌우를 맞춘다. 가로 사진과 skip은 null. */
+/** 한 장을 3:4 화면 기준으로 옮기고, 얼굴을 돌리거나 기울인 쪽이 +가 되게 좌우를 맞춘다. skip은 null. 가로 사진은 noPlace가 붙었을 때만 각도와 비율을 쓴다. */
 export function measureSelfie(photo: SelfiePhoto): Measured | null {
-  if (photo.skip || !(photo.a > 0) || photo.a >= 1) return null;
+  if (photo.skip || !(photo.a > 0) || (photo.a >= 1 && !photo.noPlace)) return null;
   const [x, y, width, height] = photo.face;
   if (!(width > 0) || !(height > 0)) return null;
   // 4:5로 올린 사진은 3:4에서 위아래가 잘린 것으로 본다. 가로 폭은 그대로다.
@@ -69,8 +81,10 @@ export function measureSelfie(photo: SelfiePhoto): Measured | null {
     light: photo.light && photo.light[0] >= 0 ? photo.light[0] : null,
     lower: photo.lower != null && photo.lower > 0 && (photo.quality ?? 1) >= MIN_SHAPE_QUALITY ? photo.lower : null,
     shape: photo.lower != null && photo.lower > 0 && (photo.quality ?? 1) >= MIN_SHAPE_QUALITY && Math.abs(photo.yaw) < MAX_LOOK_ANGLE && Math.abs(photo.roll) < MAX_LOOK_ANGLE
-      ? { lower: photo.lower, jaw: photo.jaw ?? null, noseL: photo.noseL ?? null, eyeMouth: photo.eyeMouth ?? null } : null,
+      ? { lower: photo.lower, jaw: photo.jaw ?? null, noseL: photo.noseL ?? null, eyeMouth: photo.eyeMouth ?? null, pitch: usablePitch(photo.pitch) ? photo.pitch : null } : null,
+    pitch: usablePitch(photo.pitch) ? photo.pitch : null,
     standard: photo.standard === true,
+    place: !photo.noPlace,
   };
 }
 
@@ -88,41 +102,62 @@ export function learnLookScale(photos: readonly Measured[]): LookScale | null {
   if (logs.length < 3) return null;
   const mean = logs.reduce((sum, value) => sum + value, 0) / logs.length;
   lower[0] = round(mean); lower[1] = round(Math.sqrt(logs.reduce((sum, value) => sum + (value - mean) ** 2, 0) / logs.length));
-  return { lower, jaw: of((shape) => shape.jaw), noseL: of((shape) => shape.noseL), eyeMouth: of((shape) => shape.eyeMouth) };
+  // 각도는 음수도 있어서 따로 낸다.
+  const pitches = photos.flatMap((photo) => photo.shape?.pitch != null ? [photo.shape.pitch] : []);
+  const pitchMean = pitches.reduce((sum, value) => sum + value, 0) / Math.max(1, pitches.length);
+  const pitch: [number, number] = pitches.length < 3 ? [0, 0] : [round(pitchMean), round(Math.sqrt(pitches.reduce((sum, value) => sum + (value - pitchMean) ** 2, 0) / pitches.length))];
+  return { lower, jaw: of((shape) => shape.jaw), noseL: of((shape) => shape.noseL), eyeMouth: of((shape) => shape.eyeMouth), pitch };
 }
 
-/** 멀리 찍은 사진과 가까이 찍은 사진으로 나눈다. 사진이 없는 쪽은 뺀다. */
+/**
+ * 멀리 찍은 사진과 가까이 찍은 사진으로 나눈다. 사진이 없는 쪽은 뺀다.
+ * 얼굴 크기를 믿을 수 없는 사진(화면을 꽉 채우거나 잘린 얼굴, 가로 사진)은 가까이 찍은 쪽에 넣는다. 크기를 잰 사진이 하나도 없는 묶음은 자리가 되지 못한다.
+ */
 export function splitBySize(photos: readonly Measured[]): Measured[][] {
-  return [photos.filter((photo) => photo.faceHeight < FAR_BELOW), photos.filter((photo) => photo.faceHeight >= FAR_BELOW)].filter((group) => group.length > 0);
+  const far = photos.filter((photo) => photo.place && photo.faceHeight < FAR_BELOW), near = photos.filter((photo) => photo.place && photo.faceHeight >= FAR_BELOW);
+  const loose = photos.filter((photo) => !photo.place);
+  if (near.length) near.push(...loose); else if (far.length) far.push(...loose);
+  return [far, near].filter((group) => group.length > 0);
 }
 
-function range(values: readonly number[], widen: (middle: number) => [number, number]): Range {
+/**
+ * 범위의 양 끝을 사진들의 어디에서 잡는지. 기준 셀카만으로 낸 범위는 그 사진들의 가운데 80%를 덮는다:
+ * 예랑님이 고른 사진처럼 들었는데 "아직 아니에요"가 나오면 안 되기 때문이다. 그 밖의 사진이 섞인 범위는 가운데 절반만 덮는다.
+ */
+export const STANDARD_SPREAD: [number, number] = [0.1, 0.9], OTHER_SPREAD: [number, number] = [0.25, 0.75];
+
+function range(values: readonly number[], widen: (middle: number) => [number, number], [small, large]: [number, number] = OTHER_SPREAD): Range {
   const middle = quantile(values, 0.5), [low, high] = widen(middle);
-  return [round(Math.min(quantile(values, 0.25), low)), round(middle), round(Math.max(quantile(values, 0.75), high))];
+  return [round(Math.min(quantile(values, small), low)), round(middle), round(Math.max(quantile(values, large), high))];
 }
 const around = (half: number) => (middle: number): [number, number] => [middle - half, middle + half];
 
-/** 한 자리에 기준 사진이 이만큼은 있어야 그 사진들만으로 비율 기준을 낸다. */
+/** 한 자리에 기준 사진이 이만큼은 있어야 그 사진들만으로 기준을 낸다. */
 export const STANDARD_MIN = 3;
 
 export function learnSpot(id: string, kind: SelfieKind, photos: readonly Measured[], scale: LookScale | null = null): SelfieSpot {
-  const few = Math.max(0, 3 - photos.length);
-  const of = (key: 'faceHeight' | 'faceX' | 'faceY' | 'roll' | 'yaw') => photos.map((photo) => photo[key]);
-  // 찍힌 비율의 기준은 예랑님이 기준으로 고른 사진에서 낸다. 그런 사진이 이 자리에 3장이 안 되면 자리의 사진 전부에서 낸다.
+  // 예랑님이 기준으로 고른 사진이 가장 먼저다(2026-12-26 "그 사진들의 비율, 각도를 최대한 정확하게"). 값마다 그런 사진이 3장 이상 있으면 그 사진들에서만 내고,
+  // 모자라면 자리의 사진 전부에서 낸다.
   const chosen = photos.filter((photo) => photo.standard);
-  const pick = <T,>(of: (photo: Measured) => T | null): T[] => {
+  type Picked = { values: number[]; spread: [number, number] };
+  const pick = (of: (photo: Measured) => number | null): Picked => {
     const all = (list: readonly Measured[]) => list.flatMap((photo) => of(photo) ?? []);
-    return all(chosen).length >= STANDARD_MIN ? all(chosen) : all(photos);
+    return all(chosen).length >= STANDARD_MIN ? { values: all(chosen), spread: STANDARD_SPREAD } : { values: all(photos), spread: OTHER_SPREAD };
   };
-  const lowers = pick((photo) => photo.lower);
-  const looks = scale ? pick((photo) => lookIndex(photo.shape, scale)) : [];
+  const few = ({ values }: Picked) => Math.max(0, 3 - values.length);
+  const span = (picked: Picked, widen: (middle: number) => [number, number]) => range(picked.values, widen, picked.spread);
+  const placed = (key: 'faceHeight' | 'faceX' | 'faceY') => pick((photo) => photo.place ? photo[key] : null);
+  const rolls = pick((photo) => photo.roll), yaws = pick((photo) => photo.yaw);
+  const lowers = pick((photo) => photo.lower), pitches = pick((photo) => photo.pitch);
+  const looks: Picked = scale ? pick((photo) => lookIndex(photo.shape, scale)) : { values: [], spread: OTHER_SPREAD };
   return {
-    id, kind, count: photos.length,
-    faceHeight: range(of('faceHeight'), (middle) => [middle / MIN_SIZE, middle * MIN_SIZE]),
-    faceX: range(of('faceX'), around(MIN_PLACE)), faceY: range(of('faceY'), around(MIN_PLACE)),
-    roll: range(of('roll'), around(MIN_ROLL[few]!)), yaw: range(of('yaw'), around(MIN_YAW[few]!)),
-    lower: lowers.length ? range(lowers, around(MIN_LOWER[Math.max(0, 3 - lowers.length)]!)) : null,
-    look: looks.length ? range(looks, around(MIN_LOOK[Math.max(0, 3 - looks.length)]!)) : null,
+    id, kind, count: photos.length, standard: chosen.length,
+    faceHeight: span(placed('faceHeight'), (middle) => [middle / MIN_SIZE, middle * MIN_SIZE]),
+    faceX: span(placed('faceX'), around(MIN_PLACE)), faceY: span(placed('faceY'), around(MIN_PLACE)),
+    roll: span(rolls, around(MIN_ROLL[few(rolls)]!)), yaw: span(yaws, around(MIN_YAW[few(yaws)]!)),
+    lower: lowers.values.length ? span(lowers, around(MIN_LOWER[few(lowers)]!)) : null,
+    look: looks.values.length ? span(looks, around(MIN_LOOK[few(looks)]!)) : null,
+    pitch: pitches.values.length ? span(pitches, around(MIN_PITCH[few(pitches)]!)) : null,
   };
 }
 
@@ -148,9 +183,9 @@ export function selfiesSource(table: SelfieTable): string {
 
 /**
  * 셀카 표. 손으로 고치지 않는다. scripts/learn-selfies.ts가 예랑님이 준 잘 찍은 셀카 ${table.photos}장을 잰 값에서 만들었다.
- * 그 가운데 ${table.standard ?? 0}장은 예랑님이 "기준이 될 셀카"로 고른 것이고, 턱 쪽 길이 비율과 세로 인상의 범위는 그 사진들에서 낸다(자리에 3장이 안 되면 자리의 사진 전부).
- * 자리마다 묶인 사진들의 얼굴 크기, 자리, 기울기, 돌린 정도, 턱 쪽 길이 비율, 세로 인상의 [작은 쪽, 가운데, 큰 쪽]만 있다. 사진이나 계정 이름은 없다.
- * look은 세로 인상을 맞추는 눈금(비율마다 [평균, 퍼진 정도])이다.
+ * 그 가운데 ${table.standard ?? 0}장은 예랑님이 "기준이 될 셀카"로 고른 것이다. 자리에 그런 사진이 3장 이상이면 그 자리의 기준은 모두 그 사진들에서만 낸다(모자라면 자리의 사진 전부).
+ * 자리마다 묶인 사진들의 얼굴 크기, 자리, 기울기, 돌린 정도, 턱 쪽 길이 비율, 세로 인상, 얼굴 위아래 각도의 [작은 쪽, 가운데, 큰 쪽]만 있다. 사진이나 계정 이름은 없다.
+ * look은 세로 인상을 맞추는 눈금(값마다 [평균, 퍼진 정도])이다.
  */
 export const SELFIES: SelfieTable = {
   photos: ${table.photos},
@@ -169,6 +204,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!file) { console.error('읽은 값 파일을 적어 주세요.'); process.exit(1); }
   const table = learnSelfies(Object.values(JSON.parse(readFileSync(file, 'utf8')) as Record<string, SelfiePhoto>));
   console.log(`${table.photos}장`, `얼굴 밝기 ${JSON.stringify(table.faceLight)}`, `세로 인상 눈금 ${JSON.stringify(table.look)}`);
-  for (const spot of table.spots) console.log(spot.id, `${spot.count}장`, `크기 ${spot.faceHeight}`, `가로 ${spot.faceX}`, `세로 ${spot.faceY}`, `기울기 ${spot.roll}`, `돌림 ${spot.yaw}`, `턱 ${spot.lower}`, `세로 인상 ${spot.look}`);
+  for (const spot of table.spots) console.log(spot.id, `${spot.count}장`, `크기 ${spot.faceHeight}`, `가로 ${spot.faceX}`, `세로 ${spot.faceY}`, `기울기 ${spot.roll}`, `돌림 ${spot.yaw}`, `턱 ${spot.lower}`, `세로 인상 ${spot.look}`, `위아래 각도 ${spot.pitch}`, `기준 ${spot.standard ?? 0}장`);
   if (process.argv.includes('--write')) writeFileSync(new URL('../src/domain/selfie-table.ts', import.meta.url), selfiesSource(table));
 }

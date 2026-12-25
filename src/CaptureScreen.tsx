@@ -332,7 +332,7 @@ export default function CaptureScreen({ recommend, theme, startFront, references
         setDebugText(!now ? '얼굴 없음' : [
           `자리 ${output.spot?.id ?? '-'}`, `폰 높이 ${now.lift == null ? '-' : `${now.lift.toFixed(0)}도`}`, `크기 ${Math.round(now.faceHeight * 100)}%`,
           `가로 ${Math.round(now.faceX * 100)}%`, `세로 ${Math.round(now.faceY * 100)}%`, `기울기 ${now.roll.toFixed(0)}도`, `돌림 ${now.yaw.toFixed(0)}도`,
-          `턱 ${now.lower == null ? '-' : now.lower.toFixed(2)}`, `세로 인상 ${now.look == null ? '-' : now.look.toFixed(2)}`, `밝기 ${now.light == null ? '-' : now.light.toFixed(2)}`,
+          `턱 ${now.lower == null ? '-' : now.lower.toFixed(2)}`, `세로 인상 ${now.look == null ? '-' : now.look.toFixed(2)}`, `얼굴 각도 ${now.pitch == null ? '-' : `${now.pitch.toFixed(0)}도`}${output.spot?.pitch ? `(기준 ${output.spot.pitch[0].toFixed(0)}~${output.spot.pitch[2].toFixed(0)})` : ''}`, `밝기 ${now.light == null ? '-' : now.light.toFixed(2)}`,
           `점수 ${output.score ?? '-'}`, `높이 ${output.spot ? heightOf(output.spot, live.current.heights)?.join('~') ?? '-' : '-'}${output.personal ? '(내 얼굴)' : ''}`, `더 뒤집기 ${read.mirrored == null ? '-' : read.mirrored ? '예' : '아니오'}`,
         ].join(' · '));
       }
@@ -599,7 +599,7 @@ export default function CaptureScreen({ recommend, theme, startFront, references
         {__DEV__ && <Tile icon="number" fallback="1" label="숫자 보기" on={debugOn} onPress={() => onSettings({ debugOn: !debugOn })} />}
         {__DEV__ && onOpenProbe && <Tile icon="figure.stand" fallback="人" label="포즈 테스트" on={false} onPress={() => { setPanel(false); onOpenProbe(); }} />}
       </View>
-      {facing === 'front' && <Text style={[s.pickerStatus, { marginTop: 10 }]} lineBreakStrategyIOS="hangul-word">{guideOn ? `${selfieTableBasis(SELFIES.photos)}\n${selfieProfileNote(profile)}` : '실시간 안내를 켜면 셀카 안내가 나와요.'}</Text>}
+      {facing === 'front' && <Text style={[s.pickerStatus, { marginTop: 10 }]} lineBreakStrategyIOS="hangul-word">{guideOn ? `${selfieTableBasis(SELFIES.photos, SELFIES.standard)}\n${selfieProfileNote(profile)}` : '실시간 안내를 켜면 셀카 안내가 나와요.'}</Text>}
     </Sheet>
 
     {theme && <Sheet visible={picker} onClose={() => setPicker(false)}>

@@ -206,7 +206,7 @@ function FrameApp() {
           <Pressable accessibilityRole="button" accessibilityLabel="셀카 카메라 열기" disabled={busy} onPress={() => dispatch({ type: 'open-selfie' })} style={({ pressed }) => [s.selfieButton, pressed && s.pressed]}>
             <Text style={s.selfieButtonText}>셀카 카메라 열기</Text>
           </Pressable>
-          <Text style={s.recommendNote} lineBreakStrategyIOS="hangul-word">{selfieTableBasis(SELFIES.photos)}</Text>
+          <Text style={s.recommendNote} lineBreakStrategyIOS="hangul-word">{selfieTableBasis(SELFIES.photos, SELFIES.standard)}</Text>
         </View>
         <Text style={s.privacyNote}>사진은 폰 안에서만 읽고, 밖으로 보내지 않아요.</Text>
       </ScrollView>}
