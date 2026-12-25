@@ -19,6 +19,8 @@ Checked
 - Cloud: `npx tsc --noEmit` clean, `npm test` 317 pass. Browser stand-in camera with a drawn face and a made-up person (look follows phone height): the five steps, the one-line result, guidance to the personal height, score and OK, the chin step, redo, "나중에", "여기까지만" after 20 seconds, and the profile surviving a reload.
 - Mac: mac/face-look typecheck clean and 299 tests, simulator Release build, and read-photos on 21 photos matching the earlier analysis within about 0.01. The 18 new photos were measured on the Mac at 04:16; all 18 have look values.
 
+Installed: 04:26, yerang/work bb5b258 on the iPhone 13 over the existing app (Mac: typecheck clean, 317 tests, Release device build, install succeeded on the first try). The app was not opened, the camera was not used and no photo was taken. Rollback build f7ae416 is kept on the Mac.
+
 Not checked (needs the iPhone and a real face)
 - Anything live: whether the look value really rises with phone height the way it does across photos, how much it shakes, whether 18/15/20 degrees are comfortable step sizes, the speaking lines (lookStart 0.6) and the OK line at 95, the camera field of view and eye-line constants behind "phone height", and left/right mirroring.
 - The usual phone heights per kind are still estimates from post descriptions. The "from above" photos mostly look up at the camera, so their look target is close to the eye-level one.
