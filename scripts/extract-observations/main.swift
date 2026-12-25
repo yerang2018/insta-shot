@@ -49,6 +49,7 @@ for (index, image) in images.enumerated() {
       var item: [String: Any] = ["box": ["x": Double(face.box.minX), "y": Double(face.box.minY), "width": Double(face.box.width), "height": Double(face.box.height)],
                                  "roll": face.roll, "yaw": face.yaw, "pitch": face.pitch]
       if let quality = face.quality { item["quality"] = quality }
+      if let light = face.light { item["light"] = ["face": light.face, "frame": light.frame] }
       object["face"] = item
     }
     if reading.content != CGRect(x: 0, y: 0, width: 1, height: 1) {

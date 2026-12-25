@@ -48,6 +48,9 @@ final class HybridPoseDetector: HybridPoseDetectorSpec {
       var reading = try PoseReader.read(handler: handler, frameAspect: aspect, segmentation: .balanced, previous: previous)
       // 앞 카메라 장면은 뒤집혀 들어올 수 있다. 좌표는 그대로 두고 표시만 넘긴다(뒤집기는 앱이 한 곳에서 한다).
       reading.mirrored = frame.isMirrored
+      if let box = reading.face?.box, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
+        reading.face?.light = PoseReader.light(of: buffer, orientation: orientation, person: box, whole: true).map { (face: $0.person, frame: $0.back) }
+      }
       if let person = reading.person, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
         reading.blur = PoseReader.blur(of: buffer, orientation: orientation, person: person)
         reading.light = PoseReader.light(of: buffer, orientation: orientation, person: person)

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { OBSERVATION_VALUES_LENGTH as FULL_LENGTH, observationFromValues } from './observation-values.ts';
 
 // 아래 시험들은 밝기 두 칸이 붙기 전의 줄이다. 그런 줄도 그대로 읽혀야 한다.
-const OBSERVATION_VALUES_LENGTH = FULL_LENGTH - 12;
+const OBSERVATION_VALUES_LENGTH = FULL_LENGTH - 14;
 
 function sample(overrides: Record<number, number> = {}): number[] {
   const values = new Array<number>(OBSERVATION_VALUES_LENGTH).fill(0);
@@ -52,7 +52,7 @@ test('건너뛴 장면(빈 줄)이나 깨진 줄은 null이다', () => {
 
 test('끝의 밝기 두 칸을 읽는다. 못 쟀으면(-1) 넣지 않는다', () => {
   const full = (person: number, back: number) => [...sample(), person, back];
-  assert.equal(full(0.4, 0.7).length, FULL_LENGTH - 10);
+  assert.equal(full(0.4, 0.7).length, FULL_LENGTH - 12);
   assert.deepEqual(observationFromValues(full(0.4, 0.7))?.light, { person: 0.4, back: 0.7 });
   assert.equal(observationFromValues(full(-1, -1))?.light, undefined);
   assert.equal(observationFromValues([...sample(), 0.4]), null);
@@ -61,7 +61,7 @@ test('끝의 밝기 두 칸을 읽는다. 못 쟀으면(-1) 넣지 않는다', (
 test('끝의 얼굴 열 칸을 읽는다: 얼굴 틀, roll·yaw·pitch(도), 품질, 뒤집힘', () => {
   const row = (face: number[]) => [...sample(), 0.4, 0.7, ...face];
   const read = observationFromValues(row([1, 0.3, 0.2, 0.4, 0.3, 12, -20, 15, 0.45, 1]));
-  assert.equal(row([]).length + 10, FULL_LENGTH);
+  assert.equal(row([]).length + 12, FULL_LENGTH);
   assert.deepEqual(read?.face, { box: { x: 0.3, y: 0.2, width: 0.4, height: 0.3 }, roll: 12, yaw: -20, pitch: 15, quality: 0.45 });
   assert.equal(read?.mirrored, true);
   // 얼굴이 없으면(0) face가 없고, 품질을 못 쟀으면(-1) quality가 없다.
@@ -72,4 +72,15 @@ test('끝의 얼굴 열 칸을 읽는다: 얼굴 틀, roll·yaw·pitch(도), 품
   // 예전 줄에는 face도 mirrored도 없다.
   assert.ok(!('mirrored' in observationFromValues([...sample(), 0.4, 0.7])!));
   assert.equal(observationFromValues(row([1, 0.3])), null);
+});
+
+test('끝의 얼굴 밝기 두 칸(얼굴 안, 화면 전체)을 읽는다. 못 쟀으면(-1) 넣지 않고, 59칸 줄도 읽는다', () => {
+  const face = [1, 0.3, 0.2, 0.4, 0.3, 12, -20, 15, 0.45, 0];
+  const row = (...light: number[]) => [...sample(), 0.4, 0.7, ...face, ...light];
+  assert.equal(row(0.3, 0.6).length, FULL_LENGTH);
+  assert.deepEqual(observationFromValues(row(0.3, 0.6))?.face?.light, { face: 0.3, frame: 0.6 });
+  assert.equal(observationFromValues(row(-1, -1))?.face?.light, undefined);
+  const old = observationFromValues(row());
+  assert.equal(old?.face?.yaw, -20);
+  assert.equal(old?.face?.light, undefined);
 });
