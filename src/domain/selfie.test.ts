@@ -362,6 +362,14 @@ test('자리의 기준은 예랑님이 기준으로 고른 사진에서 낸다. 
   assert.deepEqual([wide.spots[0]!.faceHeight[0], wide.spots[0]!.faceHeight[2]], [0.31, 0.48]);
   assert.ok(narrow.spots[0]!.faceHeight[2] < 0.48 && narrow.spots[0]!.faceHeight[0] > 0.31);
 
+  // 같은 종류에 기준 사진으로 선 자리가 있으면 기준 사진이 한 장도 없는 자리는 뺀다(그렇게 든 사람도 기준 사진의 자리로 이끈다). 뺀 사진은 사진 수에 세지 않는다.
+  const far = [0.16, 0.18, 0.2].map((size) => photo(0.5, false, { face: [0.4, 0.3, size * 0.9, size] }));
+  const near = (count: number) => [0.34, 0.36, 0.38].slice(0, count).map((size) => photo(0.45, true, { face: [0.3, 0.2, size * 0.9, size] }));
+  const backed = learnSelfies([...far, ...near(3)]), unbacked = learnSelfies([...far, ...near(2)]);
+  assert.deepEqual([backed.spots.map((item) => item.id), backed.photos, backed.standard], [['eye-1'], 3, 3]);
+  assert.equal(backed.spots[0]!.faceHeight[1], 0.36);
+  assert.equal(unbacked.spots.length, 2, '기준 사진으로 선 자리가 없으면 그대로 둔다');
+
   // 기준 사진이 한두 장뿐인 자리는 사진 전부에서 내되, 그 기준 사진은 범위 안에 들게 넓힌다: 기준 사진과 똑같이 들었는데 범위 밖이면 안 된다.
   const covered = learnSelfies(sizes.map((size, index) => photo(0.45, index === 0 || index === 10, { face: [0.3, 0.2, size * 0.9, size], roll: index === 10 ? 40 : 15 })));
   assert.deepEqual([covered.spots[0]!.faceHeight[0], covered.spots[0]!.faceHeight[1], covered.spots[0]!.faceHeight[2]], [0.3, narrow.spots[0]!.faceHeight[1], 0.52], '가운데는 그대로 두고 양 끝만 넓힌다');

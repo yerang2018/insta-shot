@@ -173,13 +173,17 @@ export function learnSpot(id: string, kind: SelfieKind, photos: readonly Measure
 export function learnSelfies(photos: readonly SelfiePhoto[]): SelfieTable {
   const measured = photos.flatMap((photo) => measureSelfie(photo) ?? []);
   const look = learnLookScale(measured);
+  const standards = (group: readonly Measured[]) => group.filter((photo) => photo.standard).length;
   const spots = KIND_ORDER.flatMap((kind) => {
     const groups = splitBySize(measured.filter((photo) => photo.kind === kind)).sort((a, b) => b.length - a.length);
-    return groups.map((group, index) => learnSpot(`${kind}-${index + 1}`, kind, group, look));
+    // 같은 종류에 기준 셀카로 선 자리가 있으면, 기준 셀카가 한 장도 없는 자리는 뺀다: 그렇게 든 사람도 기준 셀카의 자리로 이끈다.
+    const backed = groups.some((group) => standards(group) >= STANDARD_MIN);
+    return groups.filter((group) => !backed || standards(group) > 0).map((group, index) => learnSpot(`${kind}-${index + 1}`, kind, group, look));
   });
   const lights = measured.flatMap((photo) => photo.light ?? []);
   return {
-    photos: measured.length,
+    // 자리에 쓴 사진만 센다. 세로 인상의 눈금과 얼굴 밝기 범위는 뺀 자리의 사진까지 넣어 낸다(사진이 찍히는 모습의 폭을 재는 것이라서).
+    photos: spots.reduce((sum, spot) => sum + spot.count, 0),
     standard: measured.filter((photo) => photo.standard).length,
     faceLight: lights.length ? [round(Math.min(...lights)), round(quantile(lights, 0.5)), round(Math.max(...lights))] : null,
     look,
