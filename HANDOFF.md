@@ -2,6 +2,25 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-26 02:40: theme mode (Claude, cloud for the screens, Mac for the table and rules)
+
+예랑님 asked for themes (카페, 학교, 길거리): they pick photos they like per theme, the app measures them and gives live feedback for the chosen theme. On 2026-12-26 they said to build it as recommended. Decisions are in DESIGN.md 12-2: street first, the app suggests one composition and the user changes it, pose is only a suggestion, no colour correction yet.
+
+What was built:
+- `scripts/learn-themes.ts` turns each curated photo into one card and groups cards with the same framing and side into up to 5 representative compositions per theme (`src/domain/theme-table.ts`). Themes today: street (9 photos: 2 street, 5 terrace or railing, 2 palace or park, because only 2 real street photos exist) and stairs (14). Cafe has only 4 portrait photos, so it is left out (5 is the minimum). Photos and per-photo readings stay in `local-notes/`.
+- `src/domain/themes.ts`: ranks the cards by how little the photographer has to move, picks one after 0.5 s, holds it, and turns it into a recipe so the existing guidance rules apply unchanged. A fixed card keeps to that card. The size is refit once when the feet come into view, as in the recommendation mode (without it "발이 잘려요" and "카메라를 위로" alternated for long-legged subjects).
+- Each card carries the joints of its middle photo as a suggested pose (relative to the nose, in torso lengths, 2 decimals). This is the one place where numbers from a single photo are committed; DESIGN.md 12-2 and 13 say so.
+- Screens: theme tiles on the start page (a drawn figure instead of a photo), a card bar above the lens buttons with arrows and dots, a sideways swipe on the preview, a card sheet from the top-right button, a faint figure of the suggested pose inside the guide (toggle "제안 포즈" in the six-dot panel), and the review compares the shot with the card it followed.
+- PoseReader now also reports person and background brightness (two optional values at the end of the row). Nothing uses them yet.
+
+Checked:
+- Typecheck and 262 tests.
+- Simulated photographer (2D, 12 runs per photo, all 36 readable photos as the subject): automatic pick reaches green in 428 of 432 runs for street and 427 of 432 for stairs, median 6.5 s. With each card fixed and that theme's own photos as the subject: 95 to 100%. Greens that end off target (about 6%) are seated people read as standing and one photo with no joints, the same weak spots as the recommendation mode.
+- Browser walk-through with a stand-in camera and tilt sensor: start page, both themes, automatic pick, arrows, swipe left and right, a tap does not change the card, card sheet, figure toggle, shutter, review. The old recommendation mode still reaches green.
+- Simulator Release build of the Mac branch succeeded before the screens were added.
+
+Not checked: nothing ran on the iPhone or with a real person. The swipe was tried with a mouse only; whether it fights with tap-to-focus or pinch on a touch screen is unknown. The figure is drawn with plain views and its look on iOS has not been seen.
+
 ## 2026-12-25 04:05: 3540159 installed on the iPhone 13 (Claude, on the Mac)
 
 Release build with the JS bundled, installed over the previous app so references and settings stay. It launched and was still running 30 seconds later. Typecheck, 243 tests, and the reference sets (51 of 54) were rerun on the same commit. No photo was taken, and the guidance has not been seen on a real person yet. Builds are kept on the Mac: `~/Developer/insta-shot-prebuilt-3540159` (current) and `~/Developer/insta-shot-backup-54308a8` (the version before tonight, for going back).

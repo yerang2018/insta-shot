@@ -31,6 +31,14 @@ test('사람 틀은 추천 구도와 같은 식으로 잡고 화면 밖으로 �
   assert.ok(cutBox.x + cutBox.width <= 1);
 });
 
+test('발까지 나오는 구도의 미리 보기는 발이 틀 안에 들어오게 줄인다', () => {
+  const tall = { ...standing, torso: [0.2, 0.22, 0.24] as [number, number, number], noseY: [0.36, 0.38, 0.4] as [number, number, number], below: 3.2 };
+  const place = cardMiddle(tall);
+  assert.ok(place.noseY + 3.2 * place.torso <= 0.97 + 1e-9);
+  assert.equal(cardMiddle(standing).torso, 0.2);
+  assert.equal(cardMiddle(cut).torso, 0.2);
+});
+
 test('선 사람은 머리 하나, 몸통 하나와 보이는 팔다리만 그린다', () => {
   const shapes = cardShapes(standing);
   assert.equal(shapes.filter((shape) => shape.kind === 'head').length, 1);

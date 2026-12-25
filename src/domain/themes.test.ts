@@ -87,3 +87,27 @@ test('the built table has the street theme first, 3 to 5 cards each, and no raw 
     for (const c of t.cards) for (const [x, y] of Object.values(c.figure)) { assert.equal(Math.round(x! * 100) / 100, x); assert.equal(Math.round(y! * 100) / 100, y); }
   }
 });
+
+test('a pick made while the feet were out of view shrinks once to fit this person\'s legs', () => {
+  // 다리가 긴 사람: 발끝이 코에서 몸통의 4.1배 아래에 있다(카드의 사진들은 3.5배).
+  const longLegs = (torso: number, feet: boolean): Observation => {
+    const seen = standing(torso, 0.5, 0.3, feet);
+    seen.landmarks.leftKnee!.y = seen.landmarks.rightKnee!.y = 0.3 + 2.65 * torso;
+    if (feet) { seen.landmarks.leftAnkle!.y = seen.landmarks.rightAnkle!.y = 0.3 + 3.95 * torso; seen.person!.height = 0.3 + 4.1 * torso - seen.person!.y; }
+    return seen;
+  };
+  for (const cardId of [null, 't-1']) {
+    const r = createThemeRecommender(theme, { cardId });
+    r.update(longLegs(0.21, false), 0);
+    const first = r.update(longLegs(0.21, false), 600)!;
+    assert.equal(first.cardId, 't-1');
+    // 발이 안 보일 때는 카드의 다리 길이로 잡는다.
+    assert.ok(Math.abs(first.torso - (1 - 0.03 - first.noseY) / 3.5) < 1e-9);
+    const fitted = r.update(longLegs(0.15, true), 1200)!;
+    assert.ok(fitted.torso < first.torso * 0.97);
+    // 발끝이 화면 아래 여백(3%) 안쪽에 들어온다. 사람 틀로 잰 다리 길이라 0.5%쯤은 어긋날 수 있다.
+    assert.ok(fitted.noseY + 4.1 * fitted.torso <= 0.975);
+    // 한 번만 맞춘다. 그 뒤로는 그대로 둬서 안내가 흔들리지 않는다.
+    assert.equal(r.update(longLegs(0.16, true), 1800), fitted);
+  }
+});

@@ -44,8 +44,8 @@ const ANYWHERE_SHAPES = framingShapes(COMPOSITION_TABLE, 'full');
 const THEME_THUMB = { width: 104, height: 138 };
 
 /** 첫 화면의 테마 한 칸. 사진 대신 그 테마에서 가장 많이 나온 구도를 사람 그림으로 보여 준다. */
-function ThemeTile({ name, note, shapes, disabled, onPress }: { name: string; note: string; shapes: readonly FigureShape[]; disabled: boolean; onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={`${name} 테마로 찍기, ${note}`} disabled={disabled} onPress={onPress} style={({ pressed }) => [s.themeTile, pressed && s.pressed]}>
+function ThemeTile({ name, note, label, shapes, disabled, onPress }: { name: string; note: string; label?: string; shapes: readonly FigureShape[]; disabled: boolean; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={`${label ?? `${name} 테마로 찍기`}, ${note}`} disabled={disabled} onPress={onPress} style={({ pressed }) => [s.themeTile, pressed && s.pressed]}>
     <View style={[s.themeThumb, THEME_THUMB]}><PoseFigure shapes={shapes} width={THEME_THUMB.width} height={THEME_THUMB.height} color="#F7F6F0" opacity={0.9} /></View>
     <Text style={s.themeName} numberOfLines={1}>{name}</Text>
     <Text style={s.themeNote} numberOfLines={1}>{note}</Text>
@@ -195,7 +195,7 @@ function FrameApp() {
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.themeStrip}>
             {THEMES.map((one) => one.cards[0] && <ThemeTile key={one.id} name={themeName(one.id)} note={`사진 ${one.photos}장 기준`} shapes={cardShapes(one.cards[0])} disabled={busy}
               onPress={() => { setCameraSettings((old) => ({ ...old, cardWish: null })); dispatch({ type: 'open-theme', themeId: one.id }); }} />)}
-            <ThemeTile name="아무 데서나" note={`사진 ${COMPOSITION_TABLE.photos}장 기준`} shapes={ANYWHERE_SHAPES} disabled={busy} onPress={() => dispatch({ type: 'open-recommend' })} />
+            <ThemeTile name="아무 데서나" label="테마 없이 추천 구도로 찍기" note={`사진 ${COMPOSITION_TABLE.photos}장 기준`} shapes={ANYWHERE_SHAPES} disabled={busy} onPress={() => dispatch({ type: 'open-recommend' })} />
           </ScrollView>
           <Text style={s.recommendNote}>인플루언서 사진을 재서 만든 구도로 안내해요. 그림은 제안 포즈예요.</Text>
         </View>

@@ -88,6 +88,16 @@ export function createThemeRecommender(theme: Theme, wish: { cardId: string | nu
   let current: ThemeCard | null = null, pick: ThemePick | null = null;
   let waiting: { card: ThemeCard; since: number } | null = null;
   let lastSeen: number | null = null;
+  /** 이 사람의 다리 길이로 크기를 맞췄는지. 처음 고를 때는 너무 가까워서 발이 안 보이는 일이 많다. */
+  let fitted = false;
+  const choose = (card: ThemeCard, now: FramingReading) => { current = card; waiting = null; pick = pickOn(card, theme, now); fitted = now.below != null; };
+  /** 고를 때 발이 안 보였다가 이제 보이면, 이 사람의 다리 길이에 맞게 크기를 한 번만 줄인다. 안 그러면 "발이 잘려요"와 "카메라를 위로"가 번갈아 나온다. */
+  const fitFeet = (now: FramingReading) => {
+    if (fitted || !pick || !current || current.below == null || now.below == null) return;
+    fitted = true;
+    const torso = Math.min(pick.torso, (1 - FOOT_ROOM - pick.noseY) / now.below);
+    if (torso < pick.torso * 0.97) pick = { ...pick, torso };
+  };
   return {
     update(observation, at) {
       const now = readFraming(observation);
@@ -98,16 +108,17 @@ export function createThemeRecommender(theme: Theme, wish: { cardId: string | nu
         if (!current) {
           if (!waiting) waiting = { card: fixed, since: at };
           if (at - waiting.since < SAME_TIME.first) return pick;
-          current = fixed; waiting = null; pick = pickOn(fixed, theme, now);
-        }
+          choose(fixed, now);
+        } else fitFeet(now);
         return pick;
       }
       const best = rankCards(observation, theme)[0];
       if (!best) return pick;
-      if (current && (best === current || cardGap(now, current) - cardGap(now, best) < SWITCH_MARGIN)) { waiting = null; return pick; }
+      if (current && (best === current || cardGap(now, current) - cardGap(now, best) < SWITCH_MARGIN)) { waiting = null; fitFeet(now); return pick; }
       if (!waiting || waiting.card !== best) waiting = { card: best, since: at };
       const needed = current == null ? SAME_TIME.first : (best.framing === 'sitting') !== (current.framing === 'sitting') ? SAME_TIME.posture : SAME_TIME.switch;
-      if (at - waiting.since >= needed) { current = best; waiting = null; pick = pickOn(best, theme, now); }
+      if (at - waiting.since >= needed) choose(best, now);
+      else fitFeet(now);
       return pick;
     },
   };

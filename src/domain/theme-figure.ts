@@ -17,8 +17,14 @@ export type FigureShape =
 /** 사람 크기와 자리. 추천이 고른 값(ThemePick)을 그대로 넣을 수 있다. */
 export type FigurePlace = { torso: number; noseY: number; centerX: number };
 
-/** 카드의 가운데 값. 작은 그림(미리 보기)을 그릴 때 쓴다. */
-export const cardMiddle = (card: ThemeCard): FigurePlace => ({ torso: card.torso[1], noseY: card.noseY[1], centerX: card.centerX });
+/** 발밑에 남기는 여백(compositions.ts와 같다). */
+const FOOT_ROOM = 0.03;
+
+/** 카드의 가운데 값. 작은 그림(미리 보기)을 그릴 때 쓴다. 발까지 나오는 구도는 추천할 때처럼 발이 틀 안에 들어오는 크기까지만 키운다. */
+export function cardMiddle(card: ThemeCard): FigurePlace {
+  const noseY = card.noseY[1];
+  return { torso: card.below == null ? card.torso[1] : Math.min(card.torso[1], (1 - FOOT_ROOM - noseY) / card.below), noseY, centerX: card.centerX };
+}
 
 /** 카드의 관절(몸통 가운데와 코를 기준으로 몸통 길이의 몇 배인지)을 틀 안의 자리로 옮긴다. */
 export function placeFigure(card: ThemeCard, place: FigurePlace): FigureJoints {
