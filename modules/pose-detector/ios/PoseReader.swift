@@ -52,7 +52,8 @@ enum PoseReader {
 
     /// 앱으로 넘기는 숫자 줄: [가로÷세로, 사람 있음(0/1), x, y, 너비, 높이, 관절 13개 x (x, y, 자신감), 흐림(못 쟀으면 -1), 읽은 부분 x, y, 너비, 높이, 사람 밝기, 배경 밝기(못 쟀으면 -1),
     ///  얼굴 있음(0/1), 얼굴 x, y, 너비, 높이, 기울기, 좌우 돌림, 위아래(도), 얼굴 품질(0~1, 못 쟀으면 -1), 뒤집힘(0/1),
-    ///  얼굴 밝기, 화면 전체 밝기(0~1, 못 쟀으면 -1), 얼굴 비율 있음(0/1), lower, side, wide]
+    ///  얼굴 밝기, 화면 전체 밝기(0~1, 못 쟀으면 -1), 얼굴 비율 있음(0/1), lower, side, wide,
+    ///  세로 인상 있음(0/1), jawCheek, noseL, eyeMouth]
     /// src/domain/observation-values.ts와 짝이 맞아야 한다.
     var values: [Double] {
       let box = person ?? .zero
@@ -60,7 +61,7 @@ enum PoseReader {
       return head + landmarks.flatMap { [$0?.x ?? 0, $0?.y ?? 0, $0?.confidence ?? 0] } + [blur ?? -1]
         + [content.minX, content.minY, content.width, content.height].map { Double($0) }
         + [light?.person ?? -1, light?.back ?? -1]
-        + faceValues + [mirrored ? 1 : 0] + faceLightValues + faceShapeValues
+        + faceValues + [mirrored ? 1 : 0] + faceLightValues + faceShapeValues + faceLookValues
     }
 
     private var faceValues: [Double] {
@@ -76,6 +77,11 @@ enum PoseReader {
     private var faceShapeValues: [Double] {
       guard let shape = face?.shape else { return [0, 0, 0, 0] }
       return [1, shape.lower, shape.side, shape.wide]
+    }
+
+    private var faceLookValues: [Double] {
+      guard let look = face?.look else { return [0, 0, 0, 0] }
+      return [1, look.jawCheek, look.noseL, look.eyeMouth]
     }
   }
 
@@ -96,6 +102,13 @@ enum PoseReader {
     var light: (face: Double, frame: Double)? = nil
     /// 보이는 얼굴 비율. 윤곽 점을 못 찾으면(머리카락이 얼굴을 덮은 사진 등) nil. FaceShape를 본다.
     var shape: FaceShape? = nil
+
+    /// 믿을 만할 때만 내는 세로 인상(FaceLook). 품질이 0.1 아래이거나 |yaw|·|roll|이 45도 이상이면 nil.
+    /// (좋은 셀카 79장의 품질은 0.15~0.64였다. 옆얼굴과 크게 기운 얼굴은 윤곽 점을 지어내서 뺀다.)
+    var look: FaceLook? {
+      guard let look = shape?.look, abs(yaw) < 45, abs(roll) < 45, (quality ?? 1) >= 0.1 else { return nil }
+      return look
+    }
   }
 
   /// 보이는 얼굴 비율(윤곽 점으로 잼). 두 눈을 잇는 선이 수평이 되게 세운 뒤, 장면의 가로세로 비를 반영한 길이로 잰다.
@@ -109,6 +122,21 @@ enum PoseReader {
     let lower: Double
     let side: Double
     let wide: Double
+    /// 눈썹 점이 있어야 잴 수 있다. 없으면 nil.
+    var look: FaceLook? = nil
+  }
+
+  /// 폰 높이로 바뀌는 세로 인상(윤곽·눈썹 점으로 잼). FaceShape와 같이 눈을 수평으로 세운 좌표다.
+  /// 얼굴 길이 = 눈썹 맨 위~턱 끝(윤곽에 이마선이 없어서 눈썹부터 잰다).
+  /// - jawCheek: 입 높이에서의 윤곽 폭 ÷ 윤곽의 가장 넓은 폭. 위에서 찍으면 작아진다.
+  /// - noseL: (두 눈 가운데~코끝) ÷ 얼굴 길이. 위에서 찍으면 커진다.
+  /// - eyeMouth: (두 눈 가운데~입 가운데) ÷ 얼굴 길이. 위에서 찍으면 커진다.
+  /// 셀카 45장에서 pitch와의 상관은 jawCheek -0.63, noseL +0.69, eyeMouth +0.64.
+  /// 좌우로 뒤집어 다시 쟀을 때의 흔들림(가운데/90%)은 0.021/0.064, 0.011/0.050, 0.012/0.042. 뒤집어도 부호는 그대로다.
+  struct FaceLook {
+    let jawCheek: Double
+    let noseL: Double
+    let eyeMouth: Double
   }
 
   enum ReadError: LocalizedError {
@@ -575,7 +603,26 @@ enum PoseReader {
           mouth.y > 0, chin.y > mouth.y else { return nil }
     let tiny: CGFloat = 1e-4
     let side = log(Double(max(noseX - left.x, tiny)) / Double(max(right.x - noseX, tiny)))
-    return FaceShape(lower: Double((chin.y - mouth.y) / mouth.y), side: min(2.5, max(-2.5, side)), wide: Double((right.x - left.x) / chin.y))
+    var shape = FaceShape(lower: Double((chin.y - mouth.y) / mouth.y), side: min(2.5, max(-2.5, side)), wide: Double((right.x - left.x) / chin.y))
+    let brows = [marks.leftEyebrow, marks.rightEyebrow].compactMap { $0 }.flatMap(points).map(upright)
+    if let browTop = brows.map(\.y).min(), let noseTip = points(nose).map(upright).map(\.y).max(),
+       let jaw = width(of: outline, at: mouth.y) {
+      let length = chin.y - browTop, widest = right.x - left.x
+      if length > tiny, widest > tiny {
+        shape.look = FaceLook(jawCheek: Double(jaw / widest), noseL: Double(noseTip / length), eyeMouth: Double(mouth.y / length))
+      }
+    }
+    return shape
+  }
+
+  /// 윤곽 선이 높이 y를 지나는 곳들 가운데 가장 왼쪽과 가장 오른쪽의 거리. 두 곳 미만이면 nil.
+  private static func width(of outline: [CGPoint], at y: CGFloat) -> CGFloat? {
+    var xs: [CGFloat] = []
+    for (p, q) in zip(outline, outline.dropFirst()) where (p.y - y) * (q.y - y) <= 0 && p.y != q.y {
+      xs.append(p.x + (y - p.y) * (q.x - p.x) / (q.y - p.y))
+    }
+    guard xs.count >= 2, let low = xs.min(), let high = xs.max() else { return nil }
+    return high - low
   }
 
   /// 직전 주인공이 가장 큰 사람 넓이의 이 비율 이상이면 계속 그 사람을 본다.
