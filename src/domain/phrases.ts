@@ -326,9 +326,12 @@ export function selfiePhrase(instruction: SelfieInstruction, strength: SelfieStr
 export const SELFIE_KIND_NAMES: Record<SelfieKind, string> = {
   eye: '눈높이보다 살짝 위', high: '위에서 내려 찍기', low: '아래에서 올려 찍기', tilted: '폰을 기울여 가까이', turn: '고개 돌린 옆얼굴',
 };
-export const selfieBasis = (spot: Pick<SelfieSpot, 'kind' | 'count'>) => `${SELFIE_KIND_NAMES[spot.kind]} · 셀카 ${spot.count}장 기준`;
-/** 처음 화면과 점 6개 판에 쓰는 설명. AI가 판단한다고 말하지 않는다. */
-export const selfieTableBasis = (photos: number) => `잘 찍은 셀카 ${photos}장을 재서 만든 기준이에요`;
+/** 기준 셀카(예랑님이 고른 사진)만으로 낸 자리는 그 사진 수를, 다른 사진이 섞인 자리는 사진 전부의 수를 적는다. */
+export const selfieBasis = (spot: Pick<SelfieSpot, 'kind' | 'count' | 'standard'>) =>
+  (spot.standard ?? 0) >= 3 ? `${SELFIE_KIND_NAMES[spot.kind]} · 기준 셀카 ${spot.standard}장` : `${SELFIE_KIND_NAMES[spot.kind]} · 셀카 ${spot.count}장 기준`;
+/** 처음 화면과 점 6개 판에 쓰는 설명. AI가 판단한다고 말하지 않는다. standard는 그 가운데 기준 셀카로 고른 사진 수. */
+export const selfieTableBasis = (photos: number, standard = 0) =>
+  standard > 0 ? `기준 셀카 ${standard}장을 포함해 잘 찍은 셀카 ${photos}장을 재서 만든 기준이에요` : `잘 찍은 셀카 ${photos}장을 재서 만든 기준이에요`;
 
 /**
  * 내 얼굴 알려 주기(DESIGN.md 12-3번 7)의 문장. 셀카 문장처럼 한 줄에 들어가게 짧게 쓴다. 사진을 찍지 않는다는 말은 아래 글에 따로 띄운다.

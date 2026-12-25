@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Observation } from './observation.ts';
 import {
-  chooseSelfieInstruction, createSelfieSession, flipSpot, FRONT_HALF_LONG_SIDE, heldSideways, KIND_LIFT, outside, rankSpots, readSelfie, selfieTarget, spotGap,
+  chooseSelfieInstruction, createSelfieSession, flipSpot, FRONT_HALF_LONG_SIDE, heldSideways, KIND_LIFT, outside, rankSpots, readSelfie, selfieScoreParts, selfieTarget, spotGap,
   type SelfieOutput, type SelfieReading, type SelfieSpot, type SelfieTable,
 } from './selfie.ts';
 import { SELFIES } from './selfie-table.ts';
-import { SELFIE_PHRASES, SELFIE_STRONG_PHRASES, selfieBasis, selfiePhrase } from './phrases.ts';
+import { SELFIE_PHRASES, SELFIE_STRONG_PHRASES, selfieBasis, selfiePhrase, selfieTableBasis } from './phrases.ts';
 import { learnSelfies, learnSpot, measureSelfie, selfiesSource, splitBySize, type SelfiePhoto } from '../../scripts/learn-selfies.ts';
 
 type Hold = { lift?: number; size?: number; x?: number; y?: number; roll?: number; yaw?: number; phoneRoll?: number; light?: number; aspect?: number; lower?: number };
@@ -102,6 +102,11 @@ test('이미 어떤 자리의 사진들처럼 들고 있으면 사진이 더 많
   assert.ok(second!.score < first!.score, '점수만 보면 사진이 많은 쪽이 앞선다');
   assert.equal(rankSpots(reading({ lift: 17 }), table(many, high))[0]!.spot.id, 'many', '두 자리 사이에 있으면 사진이 많은 쪽으로');
   assert.equal(rankSpots(reading({ lift: 17 }), table(many, high), 'high')[0]!.spot.id, 'high', '이끌던 자리는 조금 벗어나도 그대로 둔다');
+  assert.equal(rankSpots(reading({ lift: 17 }), table(many, high), 'many')[0]!.spot.id, 'many');
+  // 폰을 눕히듯 기울여 든 사람은 기울여 찍은 사진의 자리로 본다(사진이 훨씬 많은 눈높이 자리로 끌고 가지 않는다).
+  const tilted = spot('tilted', { count: 7, kind: 'tilted', roll: [28, 38, 56] });
+  assert.equal(rankSpots(reading({ roll: 34 }), table(spot('many', { count: 23 }), tilted))[0]!.spot.id, 'tilted');
+  assert.equal(rankSpots(reading({ roll: 12 }), table(spot('many', { count: 23 }), tilted))[0]!.spot.id, 'many');
 });
 
 test('폰 높이부터, 그다음 거리, 얼굴 자리, 기울기, 돌리기, 밝기 순으로 하나만 말한다', () => {
@@ -302,6 +307,10 @@ test('셀카 문장은 한 줄에 들어가게 짧고, 차이가 크면 센 문�
   assert.equal(selfiePhrase('raise-phone', 'large'), '폰을 훨씬 높이 들어요');
   assert.equal(selfiePhrase('face-left', 'large'), SELFIE_PHRASES['face-left']);
   assert.equal(selfieBasis({ kind: 'eye', count: 19 }), '눈높이보다 살짝 위 · 셀카 19장 기준');
+  assert.equal(selfieBasis({ kind: 'eye', count: 39, standard: 23 }), '눈높이보다 살짝 위 · 기준 셀카 23장', '기준 셀카만으로 낸 자리는 그 수를 적는다');
+  assert.equal(selfieBasis({ kind: 'turn', count: 2, standard: 1 }), '고개 돌린 옆얼굴 · 셀카 2장 기준');
+  assert.equal(selfieTableBasis(76, 41), '기준 셀카 41장을 포함해 잘 찍은 셀카 76장을 재서 만든 기준이에요');
+  assert.equal(selfieTableBasis(43), '잘 찍은 셀카 43장을 재서 만든 기준이에요');
 });
 
 test('얼굴을 위아래로 옮기는 문장은 자리가 아니라 폰으로 할 동작을 말한다', () => {
@@ -313,16 +322,61 @@ test('얼굴을 위아래로 옮기는 문장은 자리가 아니라 폰으로 �
   assert.notEqual(selfiePhrase('face-up'), selfiePhrase('face-down'));
 });
 
-test('찍힌 비율의 기준은 예랑님이 기준으로 고른 사진에서 낸다. 한 자리에 3장이 안 되면 그 자리의 사진 전부에서 낸다', () => {
-  // 예랑님(2026-12-26): 새로 준 18장과 앞서 준 11장이 "기준이 될 셀카"다.
-  const photo = (lower: number, standard: boolean): SelfiePhoto => ({ kind: 'eye', a: 0.75, face: [0.4, 0.2, 0.45, 0.34], roll: 3, yaw: 10, lower, jaw: 0.7, noseL: 0.38, eyeMouth: 0.53, quality: 0.6, standard });
+test('자리의 기준은 예랑님이 기준으로 고른 사진에서 낸다. 한 자리에 3장이 안 되면 그 자리의 사진 전부에서 낸다', () => {
+  // 예랑님(2026-12-26): "기준 셀카들의 비율, 각도를 최대한 정확하게 학습해서 그 사진들과 최대한 비슷하게 나오게 하는 게 최우선".
+  const photo = (lower: number, standard: boolean, over: Partial<SelfiePhoto> = {}): SelfiePhoto =>
+    ({ kind: 'eye', a: 0.75, face: standard ? [0.4, 0.2, 0.45, 0.34] : [0.3, 0.3, 0.6, 0.45], roll: standard ? 3 : 15, yaw: standard ? 10 : 30, pitch: standard ? 14 : 2, lower, jaw: 0.7, noseL: 0.38, eyeMouth: 0.53, quality: 0.6, standard, ...over });
   const others = [photo(0.7, false), photo(0.72, false), photo(0.74, false)];
   const chosen = learnSelfies([...others, photo(0.44, true), photo(0.45, true), photo(0.46, true)]);
-  assert.deepEqual([chosen.photos, chosen.standard, chosen.spots[0]!.count], [6, 3, 6], '자리와 크기는 사진 전부로 낸다');
+  assert.deepEqual([chosen.photos, chosen.standard, chosen.spots[0]!.count, chosen.spots[0]!.standard], [6, 3, 6, 3]);
   assert.equal(chosen.spots[0]!.lower![1], 0.45);
+  assert.deepEqual([chosen.spots[0]!.faceHeight[1], chosen.spots[0]!.roll[1], chosen.spots[0]!.yaw[1], chosen.spots[0]!.pitch![1]], [0.34, 3, 10, 14], '크기, 기울기, 돌림, 위아래 각도도 기준 사진에서만 낸다');
+  assert.ok(chosen.look!.pitch![1] > 0, '세로 인상의 눈금에 얼굴 각도가 들어간다');
   const mixed = learnSelfies([...others, photo(0.44, true), photo(0.46, true)]);
   assert.equal(mixed.spots[0]!.lower![1], 0.7, '기준 사진이 2장뿐이면 다섯 장의 가운데');
   assert.ok(chosen.spots[0]!.look![1] > mixed.spots[0]!.look![1], '턱이 짧게 찍힌 기준 사진 쪽이 더 위에서 찍힌 모습');
   assert.ok(SELFIES.standard! >= 20 && SELFIES.standard! < SELFIES.photos);
   assert.match(selfiesSource(SELFIES), /standard: \d+/);
+
+  // 기준 사진만으로 낸 범위는 그 사진들의 가운데 80%를 덮는다(그 사진처럼 들었는데 아니라고 하면 안 된다). 섞인 범위는 가운데 절반.
+  const sizes = [0.30, 0.31, 0.32, 0.33, 0.34, 0.35, 0.36, 0.40, 0.44, 0.48, 0.52];
+  const wide = learnSelfies(sizes.map((size) => photo(0.45, true, { face: [0.3, 0.2, size * 0.9, size] })));
+  const narrow = learnSelfies(sizes.map((size, index) => photo(0.45, index < 2, { face: [0.3, 0.2, size * 0.9, size] })));
+  assert.deepEqual([wide.spots[0]!.faceHeight[0], wide.spots[0]!.faceHeight[2]], [0.31, 0.48]);
+  assert.ok(narrow.spots[0]!.faceHeight[2] < 0.48 && narrow.spots[0]!.faceHeight[0] > 0.31);
+});
+
+test('내 얼굴을 알려 주지 않은 사람은 얼굴의 위아래 각도를 기준 셀카의 각도와 바로 견준다', () => {
+  // 기준 셀카는 거의 다 카메라가 얼굴을 10~20도 위에서 본다. 그 각도에서 7도 넘게 벗어나면 말한다.
+  const eye = spot('eye', { pitch: [10, 15, 20], lower: [0.4, 0.45, 0.5] });
+  const seen = (pitch: number, hold: Hold = {}) => { const scene = selfie(hold); return readSelfie({ ...scene, face: { ...scene.face!, pitch } })!; };
+  assert.equal(chooseSelfieInstruction(seen(14), eye).instruction, 'hold');
+  assert.equal(chooseSelfieInstruction(seen(5), eye).instruction, 'hold', '범위에서 5도 벗어난 것은 재는 값의 흔들림 안이다');
+  assert.equal(chooseSelfieInstruction(seen(1, { lift: 8 }), eye).instruction, 'angle-up', '카메라가 얼굴을 너무 아래에서 보고, 폰을 더 올릴 여유(15도까지)가 있다');
+  assert.equal(chooseSelfieInstruction(seen(1, { lift: 14 }), eye).instruction, 'chin-down', '폰을 더 올릴 여유가 없으면 턱을 당기게 한다');
+  assert.equal(chooseSelfieInstruction(seen(29, { lift: 12 }), eye).instruction, 'angle-down');
+  assert.equal(chooseSelfieInstruction(seen(29, { lift: 5 }), eye).instruction, 'chin-up');
+  assert.equal(chooseSelfieInstruction(seen(5, { lift: 14 }), eye, 'chin-down').instruction, 'chin-down', '말하는 중에는 거두는 선(4도)까지 이끈다');
+  assert.equal(chooseSelfieInstruction(seen(1), eye, null, undefined, false).instruction, 'hold', '그만 말하기로 했으면 보지 않는다');
+  // 각도를 못 잰 장면(0)은 턱 쪽 비율로 본다.
+  assert.equal(chooseSelfieInstruction(seen(0, { lower: 0.7, lift: 14 }), eye).instruction, 'chin-down');
+  assert.equal(seen(0).pitch, null);
+  // 점수에서도 같은 값을 본다: 각도가 한가운데면 깎이지 않고, 말을 꺼내는 선이면 1이다.
+  assert.ok(Math.abs(selfieScoreParts(seen(27), eye).chin - 1) < 1e-9 && selfieScoreParts(seen(15), eye).chin === 0);
+});
+
+test('얼굴이 화면을 꽉 채우거나 잘린 사진, 가로 사진은 크기와 자리 기준에서만 빼고 각도와 비율 기준에는 넣는다', () => {
+  const photo = (over: Partial<SelfiePhoto> = {}): SelfiePhoto =>
+    ({ kind: 'eye', a: 0.75, face: [0.4, 0.2, 0.45, 0.34], roll: 2, yaw: 10, pitch: 14, lower: 0.45, jaw: 0.66, noseL: 0.39, eyeMouth: 0.53, quality: 0.6, standard: true, ...over });
+  assert.equal(measureSelfie(photo({ a: 1.33 })), null, '가로 사진은 그냥은 쓰지 않는다');
+  const loose = measureSelfie(photo({ a: 1.33, noPlace: 'landscape', pitch: 20 }))!;
+  assert.deepEqual([loose.place, loose.pitch, loose.shape!.pitch], [false, 20, 20]);
+  assert.equal(measureSelfie(photo({ pitch: 0 }))!.pitch, null, '각도 0은 못 잰 것');
+  const base = [photo(), photo({ pitch: 13 }), photo({ pitch: 15 })];
+  const withLoose = learnSelfies([...base, photo({ face: [0.02, 0.0, 0.9, 0.66], noPlace: 'face fills the frame', pitch: 22, roll: 2 }), photo({ face: [0.02, 0.0, 0.9, 0.66], noPlace: 'face fills the frame', pitch: 24 })]);
+  assert.equal(withLoose.spots.length, 1, '크기를 못 믿는 사진은 가까이 찍은 자리에 넣는다');
+  const only = withLoose.spots[0]!;
+  assert.deepEqual([only.count, only.faceHeight[1], only.faceHeight[2] < 0.4], [5, 0.34, true], '얼굴 크기 범위는 그대로');
+  assert.ok(only.pitch![2] >= 22, '위아래 각도 범위에는 들어간다');
+  assert.equal(learnSelfies([photo({ noPlace: 'landscape', a: 1.33 })]).spots.length, 0, '크기를 잰 사진이 하나도 없으면 자리가 되지 못한다');
 });

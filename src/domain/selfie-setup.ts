@@ -21,8 +21,14 @@ export type SetupSample = { lift: number; turn: number; look: number };
  * 한 사람의 얼굴 기록. 세로 인상 ≈ base + perLift × 폰 높이(도) + perTurn × 고개 돌림(도).
  * fitted가 false면 직선을 믿을 수 없어(움직인 폭이 좁거나 값이 흩어짐) 종류별 기본 높이를 쓴다.
  */
+/**
+ * 기록의 판. 세로 인상을 이루는 값이 바뀌면 올린다. 옛 판의 기록은 읽지 않아서 얼굴을 다시 알려 주게 된다.
+ * 2: 세로 인상에 얼굴의 위아래 각도가 들어갔다(2026-12-26).
+ */
+export const PROFILE_VERSION = 2;
+
 export type SelfieProfile = {
-  version: 1;
+  version: typeof PROFILE_VERSION;
   base: number; perLift: number; perTurn: number;
   fitted: boolean;
   /** 모은 장면 수, 폰 높이를 움직인 폭(도), 고개를 돌린 폭(도), 직선에서 벗어난 정도(세로 인상 단위). */
@@ -86,7 +92,7 @@ const median = (values: readonly number[]) => { const sorted = [...values].sort(
  */
 export function fitProfile(samples: readonly SetupSample[], madeAt: number, config: SetupConfig = DEFAULT_SETUP_CONFIG): SelfieProfile {
   const count = samples.length;
-  const empty: SelfieProfile = { version: 1, base: 0, perLift: 0, perTurn: 0, fitted: false, samples: count, liftSpan: 0, turnSpan: 0, spread: 0, madeAt };
+  const empty: SelfieProfile = { version: PROFILE_VERSION, base: 0, perLift: 0, perTurn: 0, fitted: false, samples: count, liftSpan: 0, turnSpan: 0, spread: 0, madeAt };
   if (count < 3) return empty;
   const lifts = samples.map((sample) => sample.lift), turns = samples.map((sample) => sample.turn), looks = samples.map((sample) => sample.look);
   const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
@@ -110,7 +116,7 @@ export function fitProfile(samples: readonly SetupSample[], madeAt: number, conf
   const fitted = count >= config.minSamples && liftSpan >= config.minLiftSpan && perLift >= config.minSlope && explained >= config.minFit;
   // -0은 저장했다 읽으면 0이 되므로 처음부터 0으로 둔다.
   const round = (value: number) => Math.round(value * 10000) / 10000 || 0;
-  return { version: 1, base: round(base), perLift: round(perLift), perTurn: round(perTurn), fitted, samples: count, liftSpan: Math.round(liftSpan), turnSpan: Math.round(turnSpan), spread: round(Math.sqrt(left / count)), madeAt };
+  return { version: PROFILE_VERSION, base: round(base), perLift: round(perLift), perTurn: round(perTurn), fitted, samples: count, liftSpan: Math.round(liftSpan), turnSpan: Math.round(turnSpan), spread: round(Math.sqrt(left / count)), madeAt };
 }
 
 /**
@@ -158,8 +164,8 @@ export function parseProfile(raw: unknown): SelfieProfile | null {
   if (!raw || typeof raw !== 'object') return null;
   const value = raw as Partial<SelfieProfile>;
   const numbers = [value.base, value.perLift, value.perTurn, value.samples, value.liftSpan, value.turnSpan, value.spread, value.madeAt];
-  if (value.version !== 1 || typeof value.fitted !== 'boolean' || !numbers.every((item) => typeof item === 'number' && Number.isFinite(item))) return null;
-  return { version: 1, base: value.base!, perLift: value.perLift!, perTurn: value.perTurn!, fitted: value.fitted, samples: value.samples!, liftSpan: value.liftSpan!, turnSpan: value.turnSpan!, spread: value.spread!, madeAt: value.madeAt! };
+  if (value.version !== PROFILE_VERSION || typeof value.fitted !== 'boolean' || !numbers.every((item) => typeof item === 'number' && Number.isFinite(item))) return null;
+  return { version: PROFILE_VERSION, base: value.base!, perLift: value.perLift!, perTurn: value.perTurn!, fitted: value.fitted, samples: value.samples!, liftSpan: value.liftSpan!, turnSpan: value.turnSpan!, spread: value.spread!, madeAt: value.madeAt! };
 }
 
 /** 내 얼굴 알려 주기 한 번. table은 세로 인상 눈금을 읽는 데만 쓴다. */

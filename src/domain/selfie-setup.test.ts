@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import type { Observation } from './observation.ts';
 import { lookIndex, type LookScale } from './selfie-look.ts';
 import {
-  chooseSelfieInstruction, createSelfieSession, FRONT_HALF_LONG_SIDE, heightOf, KIND_LIFT, rankSpots, readSelfie, SCORE_OK, selfieScore,
+  chooseSelfieInstruction, createSelfieSession, FRONT_HALF_LONG_SIDE, heightOf, KIND_LIFT, rankSpots, readSelfie, SCORE_OK, selfieScore, selfieScoreParts,
   type SelfieOutput, type SelfieSpot, type SelfieTable,
 } from './selfie.ts';
 import {
-  createSelfieSetup, DEFAULT_SETUP_CONFIG, fitProfile, parseProfile, personalHeight, personalHeights, SETUP_STEPS, setupSummary,
+  createSelfieSetup, DEFAULT_SETUP_CONFIG, fitProfile, parseProfile, personalHeight, personalHeights, PROFILE_VERSION, SETUP_STEPS, setupSummary,
   type SelfieProfile, type SetupOutput, type SetupSample,
 } from './selfie-setup.ts';
 import { SELFIES } from './selfie-table.ts';
@@ -194,25 +194,45 @@ test('끝나면 보통보다 높이 드는 얼굴인지 낮게 드는 얼굴인�
 test('저장한 기록은 형식이 맞을 때만 다시 쓴다', () => {
   const made = profileOf(AVERAGE);
   assert.deepEqual(parseProfile(JSON.parse(JSON.stringify(made))), made);
-  assert.equal(parseProfile({ ...made, version: 2 }), null);
+  assert.equal(parseProfile({ ...made, version: 1 }), null, '세로 인상에 얼굴 각도가 들어가기 전의 기록은 다시 만든다');
+  assert.equal(parseProfile({ ...made, version: PROFILE_VERSION + 1 }), null);
   assert.equal(parseProfile({ ...made, perLift: 'x' }), null);
   assert.equal(parseProfile({ ...made, base: null }), null);
   assert.equal(parseProfile(null), null);
   assert.equal(parseProfile('profile'), null);
 });
 
-test('점수는 다 맞으면 100이고, 고칠 것 하나가 말을 꺼내는 선에 걸리면 95다', () => {
+test('점수는 기준 사진들의 한가운데면 100이고, 가장 벗어난 것 하나가 말을 꺼내는 선에 걸리면 95다', () => {
   const eye = spot('eye');
   const at = (hold: Hold) => selfieScore(readSelfie(selfie(hold), SCALE)!, eye);
-  assert.equal(at({ lift: 8 }), 100);
+  assert.equal(at({ lift: 8, roll: 7, look: 0.2 }), 100, '모두 사진들의 한가운데');
   assert.equal(at({ lift: 18 }), SCORE_OK, '폰 높이가 범위(4~15)에서 3도 벗어남');
-  assert.equal(at({ lift: 21 }), 90);
-  assert.ok(at({ lift: 21, size: 0.5 }) < at({ lift: 21 }), '여러 가지가 어긋나면 더 깎인다');
+  assert.equal(at({ lift: 28 }), 90, '그 두 배만큼 벗어남');
+  assert.ok(at({ lift: 14 }) > SCORE_OK && at({ lift: 14 }) < at({ lift: 10 }), 'OK 안에서도 한가운데에 가까울수록 높다');
+  assert.equal(at({ lift: 21, size: 0.5 }), at({ lift: 8, size: 0.5 }), '가장 많이 벗어난 것 하나가 점수를 정한다');
   assert.ok(at({ lift: 8, size: 0.2 }) < at({ lift: 8, size: 0.3 }) && at({ lift: 8, size: 0.3 }) < 100);
-  assert.equal(at({ lift: 8, roll: 35 }), 98, '고개 기울기 같은 것은 가볍게만 깎는다');
+  assert.equal(at({ lift: 8, roll: 27 }), SCORE_OK, '고개 기울기도 범위(-6~17)에서 10도 벗어나면 말을 꺼내는 선이다');
+  assert.ok(at({ lift: 8, roll: 35 }) < SCORE_OK, '기울기와 돌림도 다른 것과 똑같이 깎는다(기준 셀카의 각도를 따르게 하려는 것)');
   assert.equal(selfieScore(readSelfie(selfie({ lift: 8, roll: 35 }), SCALE)!, eye, undefined, false), 100, '그만 말하기로 한 것은 점수에서도 뺀다');
-  assert.ok(at({ lift: 40, size: 0.9, x: 0.05, y: 0.9 }) < 50, '많이 어긋나면 절반 아래로 떨어진다');
+  assert.ok(at({ lift: 40, size: 0.9, x: 0.05, y: 0.9 }) < 80, '많이 어긋나면 크게 떨어진다');
   assert.ok(at({ lift: 55, size: 1.6, x: 0.05, y: 0.95 }) >= 0, '0 아래로는 내려가지 않는다');
+  const parts = selfieScoreParts(readSelfie(selfie({ lift: 18, size: 0.36 }), SCALE)!, eye);
+  assert.ok(Math.abs(parts.lift - 1) < 1e-9 && parts.size < 1e-9, '몫은 한가운데가 0, 말을 꺼내는 선이 1');
+});
+
+test('세로 인상에는 얼굴의 위아래 각도도 들어간다. 못 잰 각도(0)는 빼고 잰다', () => {
+  const scale: LookScale = { ...SCALE, pitch: [12, 8] };
+  const even = lookIndex({ ...shapeFor(0), pitch: 12 }, scale)!;
+  assert.ok(Math.abs(even) < 1e-9, '비율도 각도도 평균이면 0');
+  assert.ok(lookIndex({ ...shapeFor(0), pitch: 20 }, scale)! > even, '카메라가 얼굴을 더 위에서 보면 커진다');
+  assert.ok(lookIndex({ ...shapeFor(0), pitch: -4 }, scale)! < even, '음수 각도(아래에서 봄)도 잰 값으로 쓴다');
+  assert.ok(Math.abs(lookIndex({ ...shapeFor(0), pitch: 20 }, scale)! - 0.2) < 1e-9, '다섯 값 가운데 하나라 20도면 (20-12)/8 ÷ 5');
+  assert.equal(lookIndex({ ...shapeFor(0), pitch: 0 }, scale), lookIndex(shapeFor(0), scale), '딱 0은 못 잰 것이다');
+  assert.equal(lookIndex({ ...shapeFor(1), pitch: 30 }, SCALE), lookIndex(shapeFor(1), SCALE), '눈금에 각도가 없으면 네 비율만 쓴다');
+  // 앱에서 읽을 때도 얼굴 각도가 들어간다.
+  const above = readSelfie({ ...selfie({ look: 0 }), face: { ...selfie({ look: 0 }).face!, pitch: 20 } }, scale)!;
+  const level = readSelfie({ ...selfie({ look: 0 }), face: { ...selfie({ look: 0 }).face!, pitch: 12 } }, scale)!;
+  assert.ok(above.look! > level.look! && Math.abs(level.look!) < 1e-9);
 });
 
 test('얼굴을 알려 준 사람은 그 얼굴에 맞는 높이로 이끌고, 맞으면 95 이상과 초록불을 준다', () => {
