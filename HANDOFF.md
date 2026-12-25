@@ -2,7 +2,26 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
-## 2026-12-26 05:05: the standard selfies come first (Claude, cloud for the rules, table and screens; Mac for measuring and the intake tool)
+## 2026-12-26 05:16: closer to the standard selfies, second pass (Claude, cloud)
+
+Same instruction as the entry below (예랑님 04:33: keep improving until 07:00, standard selfies first). DESIGN.md 12-3 item 8 was updated before each change.
+
+What changed
+- Table: a spot with one or two standard selfies still covers them (range ends stretched, centre kept). In spots that lack standard selfies the angle and ratio ranges cover every photo of the spot (min to max), because angles are now guided until they match and a few other selfies are weak evidence; size and place keep the middle half.
+- Table: a spot with no standard selfie is dropped when its kind has a spot backed by 3 or more. Far eye-level selfies exist only among the other photos (5), so that hold is now led to the close eye-level spot ("폰을 조금 가까이"). The table counts only photos in kept spots: 71 photos, 41 standard, 7 spots.
+- With a face profile the up-down face angle is checked too: more than 7 degrees outside the spot's pitch range asks for the chin (never the phone), unless that would push the look value further out of its range. The personal fit is not verified on a real face; the pitch is measured directly, so a wrong fit can't show OK at an angle unlike the standard selfies.
+- `selfieScore` no longer rounds a value just past its speaking line up to 95: 95 or more always means nothing is past its line.
+- Numbers line (long press on the spot label): each value is shown next to the spot's standard range, and the line wraps across the screen. One daytime screen recording should show which live value sits outside.
+- `check-selfies.ts` scores the face pitch as well.
+
+Checked
+- Cloud: `npx tsc --noEmit` clean, `npm test` 323 pass.
+- Self-check with the exact OK line: 33 of 34 standard selfies are OK against the table as built (one sits a hair past the roll line and scores 94). Leave-one-out: 26 of 34, and 5 of the 8 misses score 94. In the largest spot 17 of 20 are OK and 3 score 94. The "29 of 34" in the entry below included photos that rounding lifted to 95.
+- Browser stand-in camera: setup five steps to OK with the new rules; a far eye-level face is guided closer and reaches OK in the standard spot; the numbers line shows the ranges.
+
+Not checked: anything on the iPhone or a real face (same list as the entry below).
+
+## 2026-12-26 05:02: the standard selfies come first (Claude, cloud for the rules, table and screens; Mac for measuring and the intake tool)
 
 Why: before going to sleep (04:33) 예랑님 said the standard selfies are the ones they judged prettiest, so learning their eye, nose and mouth proportions and angles as accurately as possible, and making users come out as close to those photos as possible, is the top priority. They sent 14 more standard selfies at 04:27 (43 in all) and asked for a list at 07:00 of what they still need to give and confirm. DESIGN.md 12-3 item 8 has the design.
 
@@ -22,6 +41,8 @@ Checked
 - Leave-one-out on the readings: 29 of the 34 standard selfies that have a trusted size and place score 95 or more (median 97, lowest 88). In the largest spot all 20 scored do. The five misses are all in spots with 1 to 4 standard selfies (from below, from above, turned profile). Of the other good selfies 11 of 35 score OK, which is expected now that the ranges follow the standard selfies.
 - Browser stand-in camera (drawn face, made-up numbers): setup five steps, profile version 2 saved, guidance to OK, chin step, numbers line, sheet text, redo, "나중에", "여기까지만"; and without a profile: face seen from below or too far above, head tilted 25 degrees, head turned 45 degrees (each guided back to OK), far, phone tilted 40 degrees, from below, from above (each picked its own spot).
 - Mac: the live front-camera path gives the same pitch sign and value as the photo reader within about 1 degree (code path and a Mac harness on a sample buffer, not on the phone).
+
+Installed: 05:04, yerang/work e710a24 on the iPhone 13 over the existing app (Mac: typecheck clean, 322 tests, intake tests 4, Release device build, installed on the first try). The app was not opened, the camera was not used and no photo was taken. Rollback builds bb5b258 and f7ae416 are kept on the Mac. The Mac's own leave-one-out with different inputs (standard photos only, kinds guessed from the angles) gave 31 of 36, and 30 of 36 on the mirrored reads, which is what the live front camera sees.
 
 Not checked (needs the iPhone and a real face)
 - Everything live: whether pitch, roll and yaw read the same on a moving face, how much they shake, whether holding the phone above the face really reads +10 to +20 degrees, and whether the tighter lines feel like nagging. If roll reads near 90 on the phone, the buffer orientation is the first suspect. With the give-up rule gone, a biased live angle would show as one sentence that never goes away: fix the value, not the rule.

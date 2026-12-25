@@ -17,11 +17,11 @@ const SCALE: LookScale = { lower: [-0.6, 0.25], jaw: [0.77, 0.1], noseL: [0.36, 
 /** 세로 인상이 look이 되는 네 비율. */
 const shapeFor = (look: number) => ({ lower: Math.exp(-0.6 - 0.25 * look), jaw: 0.77 - 0.1 * look, noseL: 0.36 + 0.06 * look, eyeMouth: 0.51 + 0.05 * look, side: 0, wide: 1.25 });
 
-type Hold = { lift?: number; size?: number; x?: number; y?: number; roll?: number; yaw?: number; phoneRoll?: number; look?: number | null };
+type Hold = { lift?: number; size?: number; x?: number; y?: number; roll?: number; yaw?: number; phoneRoll?: number; look?: number | null; pitch?: number };
 /** 앞 카메라에 비친 얼굴. lift는 폰이 눈보다 몇 도 위에 있는지, look은 그때 찍힌 세로 인상(null이면 얼굴 점을 못 읽은 장면). */
-function selfie({ lift = 8, size = 0.36, x = 0.62, y = 0.36, roll = 5, yaw = 20, phoneRoll = 0, look = 0 }: Hold = {}): Observation {
+function selfie({ lift = 8, size = 0.36, x = 0.62, y = 0.36, roll = 5, yaw = 20, phoneRoll = 0, look = 0, pitch = 10 }: Hold = {}): Observation {
   const eyeBelow = Math.atan((y - size * 0.1 - 0.5) * 2 * FRONT_HALF_LONG_SIDE) * 180 / Math.PI;
-  const face: NonNullable<Observation['face']> = { box: { x: x - size / 2, y: y - size / 2, width: size, height: size }, roll, yaw, pitch: 10 };
+  const face: NonNullable<Observation['face']> = { box: { x: x - size / 2, y: y - size / 2, width: size, height: size }, roll, yaw, pitch };
   if (look != null) face.shape = shapeFor(look);
   return { frameAspect: 0.75, person: null, landmarks: {}, rollDegrees: phoneRoll, pitchDownDegrees: eyeBelow - lift, face };
 }
@@ -269,10 +269,35 @@ test('내 높이에 맞췄는데도 턱이 길게 찍히면 턱을 당기라고 
   assert.equal(chooseSelfieInstruction(now(0.2), eye, null, undefined, true, null, height, true).instruction, 'hold');
   assert.equal(chooseSelfieInstruction(now(-1.2), eye, null, undefined, true, null, height, true).instruction, 'chin-down');
   assert.equal(chooseSelfieInstruction(now(1.6), eye, null, undefined, true, null, height, true).instruction, 'chin-up');
-  assert.equal(chooseSelfieInstruction(now(-0.7), eye, null, undefined, true, null, height, true).instruction, 'hold', '0.6 넘게 벗어나야 말한다');
-  assert.equal(chooseSelfieInstruction(now(-0.7), eye, 'chin-down', undefined, true, null, height, true).instruction, 'chin-down', '말하던 것은 0.3 안으로 들어와야 거둔다');
+  assert.equal(chooseSelfieInstruction(now(-0.7), eye, null, undefined, true, null, height, true).instruction, 'hold', '0.45 넘게 벗어나야 말한다');
+  assert.equal(chooseSelfieInstruction(now(-0.7), eye, 'chin-down', undefined, true, null, height, true).instruction, 'chin-down', '말하던 것은 0.25 안으로 들어와야 거둔다');
   assert.equal(chooseSelfieInstruction(now(-1.2), eye, null, undefined, false, null, height, true).instruction, 'hold', '그만 말하기로 했으면 안 한다');
   assert.ok(selfieScore(now(-1.2), eye, undefined, true, null, height, true) < selfieScore(now(0.2), eye, undefined, true, null, height, true));
+});
+
+test('내 높이에 맞췄어도 얼굴의 위아래 각도가 기준 셀카와 크게 다르면 턱으로 맞추게 한다', () => {
+  // 내 얼굴 맞춤은 비율로 한 것이라, 맞춤이 틀리면 각도가 기준 셀카와 다른 채로 OK가 뜰 수 있다. 사진에서 바로 잰 각도로 한 번 더 본다.
+  const eye = spot('eye', { pitch: [10, 15, 20] }), height = [13, 17, 21] as [number, number, number];
+  const now = (pitch: number, look = 0.2) => readSelfie(selfie({ lift: 17, look, pitch }), SCALE)!;
+  const say = (pitch: number, look = 0.2, saying: Parameters<typeof chooseSelfieInstruction>[2] = null) => chooseSelfieInstruction(now(pitch, look), eye, saying, undefined, true, null, height, true).instruction;
+  assert.equal(say(15), 'hold');
+  assert.equal(say(4), 'hold', '범위에서 7도 안쪽이면 두고');
+  assert.equal(say(2), 'chin-down', '카메라가 얼굴을 기준보다 아래에서 보면 턱을 당기게 한다. 폰을 더 올리라고는 하지 않는다');
+  assert.equal(say(28), 'chin-up');
+  assert.equal(say(5, 0.2, 'chin-down'), 'chin-down', '말하던 것은 4도 안으로 들어와야 거둔다');
+  assert.equal(say(7, 0.2, 'chin-down'), 'hold');
+  // 턱을 당기면 세로 인상도 커진다. 세로 인상이 이미 범위 위에 있으면 더 당기라고 하지 않는다(둘이 반대로 말하면 끝이 안 난다).
+  assert.equal(say(2, 0.9), 'hold');
+  assert.equal(say(28, -0.5), 'hold');
+  assert.equal(say(2, 1.4), 'chin-up', '세로 인상이 말할 만큼 벗어났으면 그쪽을 따른다');
+  // 점수도 같은 것을 본다: 말이 나오는 각도는 95 아래, 말이 안 나오면 95 이상.
+  const score = (pitch: number, look = 0.2) => selfieScore(now(pitch, look), eye, undefined, true, null, height, true);
+  assert.ok(score(2) < SCORE_OK && score(28) < SCORE_OK);
+  assert.ok(score(4) >= SCORE_OK && score(2, 0.9) >= SCORE_OK);
+  assert.ok(score(15) > score(8), '기준 셀카의 가운데 각도에 가까울수록 높다');
+  // 각도를 못 잰 장면(0)과 각도 범위가 없는 자리는 세로 인상만 본다.
+  assert.equal(say(0), 'hold');
+  assert.equal(chooseSelfieInstruction(now(2), spot('plain'), null, undefined, true, null, height, true).instruction, 'hold');
 });
 
 test('자리를 고를 때도 내 높이를 쓴다', () => {

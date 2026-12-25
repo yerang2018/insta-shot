@@ -294,7 +294,11 @@ test('사진이 적은 자리는 얼굴 각도 범위를 넓게 둔다', () => {
   assert.deepEqual(single.faceHeight, [0.182, 0.2, 0.22]);
   assert.equal(single.lower, null, '윤곽 점을 못 잰 자리는 턱 쪽 비율을 비워 둔다');
   const shaped = learnSpot('eye-1', 'eye', [0.44, 0.5, 0.52, 0.7].map((lower) => ({ ...one, kind: 'eye' as const, lower })));
-  assert.deepEqual(shaped.lower, [0.43, 0.51, 0.59]);
+  assert.deepEqual(shaped.lower, [0.43, 0.51, 0.7], '기준 셀카가 없는 자리의 각도와 비율은 그 자리 사진 전부를 덮는다');
+  // 얼굴 각도는 맞을 때까지 말하므로, 다른 셀카 몇 장이 근거인 자리에서는 가장 작은 값부터 가장 큰 값까지를 범위로 둔다. 크기와 자리는 가운데 절반 그대로다.
+  const loose = learnSpot('eye-2', 'eye', [-30, 0, 5, 10, 48].map((yaw, index) => ({ ...one, kind: 'eye' as const, yaw, faceHeight: 0.16 + index * 0.02 })));
+  assert.deepEqual(loose.yaw, [-30, 5, 48]);
+  assert.deepEqual([loose.faceHeight[0], loose.faceHeight[2]], [0.18, 0.22]);
 });
 
 test('셀카 표는 숫자만 담고, 자리마다 가운데 자세로 들면 바로 맞는다', () => {
@@ -354,9 +358,23 @@ test('자리의 기준은 예랑님이 기준으로 고른 사진에서 낸다. 
   // 기준 사진만으로 낸 범위는 그 사진들의 가운데 80%를 덮는다(그 사진처럼 들었는데 아니라고 하면 안 된다). 섞인 범위는 가운데 절반.
   const sizes = [0.30, 0.31, 0.32, 0.33, 0.34, 0.35, 0.36, 0.40, 0.44, 0.48, 0.52];
   const wide = learnSelfies(sizes.map((size) => photo(0.45, true, { face: [0.3, 0.2, size * 0.9, size] })));
-  const narrow = learnSelfies(sizes.map((size, index) => photo(0.45, index < 2, { face: [0.3, 0.2, size * 0.9, size] })));
+  const narrow = learnSelfies(sizes.map((size) => photo(0.45, false, { face: [0.3, 0.2, size * 0.9, size] })));
   assert.deepEqual([wide.spots[0]!.faceHeight[0], wide.spots[0]!.faceHeight[2]], [0.31, 0.48]);
   assert.ok(narrow.spots[0]!.faceHeight[2] < 0.48 && narrow.spots[0]!.faceHeight[0] > 0.31);
+
+  // 같은 종류에 기준 사진으로 선 자리가 있으면 기준 사진이 한 장도 없는 자리는 뺀다(그렇게 든 사람도 기준 사진의 자리로 이끈다). 뺀 사진은 사진 수에 세지 않는다.
+  const far = [0.16, 0.18, 0.2].map((size) => photo(0.5, false, { face: [0.4, 0.3, size * 0.9, size] }));
+  const near = (count: number) => [0.34, 0.36, 0.38].slice(0, count).map((size) => photo(0.45, true, { face: [0.3, 0.2, size * 0.9, size] }));
+  const backed = learnSelfies([...far, ...near(3)]), unbacked = learnSelfies([...far, ...near(2)]);
+  assert.deepEqual([backed.spots.map((item) => item.id), backed.photos, backed.standard], [['eye-1'], 3, 3]);
+  assert.equal(backed.spots[0]!.faceHeight[1], 0.36);
+  assert.equal(unbacked.spots.length, 2, '기준 사진으로 선 자리가 없으면 그대로 둔다');
+
+  // 기준 사진이 한두 장뿐인 자리는 사진 전부에서 내되, 그 기준 사진은 범위 안에 들게 넓힌다: 기준 사진과 똑같이 들었는데 범위 밖이면 안 된다.
+  const covered = learnSelfies(sizes.map((size, index) => photo(0.45, index === 0 || index === 10, { face: [0.3, 0.2, size * 0.9, size], roll: index === 10 ? 40 : 15 })));
+  assert.deepEqual([covered.spots[0]!.faceHeight[0], covered.spots[0]!.faceHeight[1], covered.spots[0]!.faceHeight[2]], [0.3, narrow.spots[0]!.faceHeight[1], 0.52], '가운데는 그대로 두고 양 끝만 넓힌다');
+  assert.equal(covered.spots[0]!.roll[2], 40);
+  assert.equal(covered.spots[0]!.standard, 2);
 });
 
 test('내 얼굴을 알려 주지 않은 사람은 얼굴의 위아래 각도를 기준 셀카의 각도와 바로 견준다', () => {

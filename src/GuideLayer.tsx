@@ -78,5 +78,5 @@ const s = StyleSheet.create({
   levelSide: { width: 22, height: 1, backgroundColor: '#FFFFFFB0' }, levelCenter: { width: 124, height: 1, backgroundColor: '#FFFFFFB0' }, levelOn: { backgroundColor: YELLOW },
   pill: { position: 'absolute', top: 14, alignSelf: 'center', maxWidth: '92%', paddingHorizontal: 20, paddingVertical: 11, borderRadius: 26, backgroundColor: '#000000A6' },
   pillReady: { backgroundColor: GREEN }, phrase: { color: '#FFF', fontSize: 23, fontWeight: '700', textAlign: 'center' }, phraseReady: { color: '#06210D' },
-  debug: { position: 'absolute', left: 8, bottom: 8, color: '#FFF', backgroundColor: '#000A', fontSize: 11, padding: 5, fontVariant: ['tabular-nums'] },
+  debug: { position: 'absolute', left: 8, right: 8, bottom: 8, color: '#FFF', backgroundColor: '#000A', fontSize: 11, padding: 5, fontVariant: ['tabular-nums'] },
 });
