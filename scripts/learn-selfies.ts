@@ -125,6 +125,11 @@ export function splitBySize(photos: readonly Measured[]): Measured[][] {
  * 예랑님이 고른 사진처럼 들었는데 "아직 아니에요"가 나오면 안 되기 때문이다. 그 밖의 사진이 섞인 범위는 가운데 절반만 덮는다.
  */
 export const STANDARD_SPREAD: [number, number] = [0.1, 0.9], OTHER_SPREAD: [number, number] = [0.25, 0.75];
+/**
+ * 기준 셀카가 모자란 자리의 얼굴 각도와 비율은 그 자리 사진 전부(가장 작은 값부터 가장 큰 값까지)를 덮는다.
+ * 얼굴 각도는 맞을 때까지 말하는데, 근거가 다른 셀카 몇 장뿐인 자리에서 좁은 범위로 계속 말하면 안 되기 때문이다.
+ */
+export const OTHER_ANGLE_SPREAD: [number, number] = [0, 1];
 
 function range(values: readonly number[], widen: (middle: number) => [number, number], [small, large]: [number, number] = OTHER_SPREAD): Range {
   const middle = quantile(values, 0.5), [low, high] = widen(middle);
@@ -140,17 +145,17 @@ export function learnSpot(id: string, kind: SelfieKind, photos: readonly Measure
   // 모자라면 자리의 사진 전부에서 내되, 그 한두 장의 기준 사진은 범위 안에 들게 범위를 넓힌다(cover): 기준 사진과 똑같이 들었는데 범위 밖이면 안 된다.
   const chosen = photos.filter((photo) => photo.standard);
   type Picked = { values: number[]; spread: [number, number]; cover: number[] };
-  const pick = (of: (photo: Measured) => number | null): Picked => {
+  const pick = (of: (photo: Measured) => number | null, other: [number, number] = OTHER_ANGLE_SPREAD): Picked => {
     const all = (list: readonly Measured[]) => list.flatMap((photo) => of(photo) ?? []);
     const mine = all(chosen);
-    return mine.length >= STANDARD_MIN ? { values: mine, spread: STANDARD_SPREAD, cover: [] } : { values: all(photos), spread: OTHER_SPREAD, cover: mine };
+    return mine.length >= STANDARD_MIN ? { values: mine, spread: STANDARD_SPREAD, cover: [] } : { values: all(photos), spread: other, cover: mine };
   };
   const few = ({ values }: Picked) => Math.max(0, 3 - values.length);
   const span = (picked: Picked, widen: (middle: number) => [number, number]): Range => {
     const [small, middle, large] = range(picked.values, widen, picked.spread);
     return [round(Math.min(small, ...picked.cover)), middle, round(Math.max(large, ...picked.cover))];
   };
-  const placed = (key: 'faceHeight' | 'faceX' | 'faceY') => pick((photo) => photo.place ? photo[key] : null);
+  const placed = (key: 'faceHeight' | 'faceX' | 'faceY') => pick((photo) => photo.place ? photo[key] : null, OTHER_SPREAD);
   const rolls = pick((photo) => photo.roll), yaws = pick((photo) => photo.yaw);
   const lowers = pick((photo) => photo.lower), pitches = pick((photo) => photo.pitch);
   const looks: Picked = scale ? pick((photo) => lookIndex(photo.shape, scale)) : { values: [], spread: OTHER_SPREAD, cover: [] };

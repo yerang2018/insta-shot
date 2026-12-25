@@ -294,7 +294,11 @@ test('사진이 적은 자리는 얼굴 각도 범위를 넓게 둔다', () => {
   assert.deepEqual(single.faceHeight, [0.182, 0.2, 0.22]);
   assert.equal(single.lower, null, '윤곽 점을 못 잰 자리는 턱 쪽 비율을 비워 둔다');
   const shaped = learnSpot('eye-1', 'eye', [0.44, 0.5, 0.52, 0.7].map((lower) => ({ ...one, kind: 'eye' as const, lower })));
-  assert.deepEqual(shaped.lower, [0.43, 0.51, 0.59]);
+  assert.deepEqual(shaped.lower, [0.43, 0.51, 0.7], '기준 셀카가 없는 자리의 각도와 비율은 그 자리 사진 전부를 덮는다');
+  // 얼굴 각도는 맞을 때까지 말하므로, 다른 셀카 몇 장이 근거인 자리에서는 가장 작은 값부터 가장 큰 값까지를 범위로 둔다. 크기와 자리는 가운데 절반 그대로다.
+  const loose = learnSpot('eye-2', 'eye', [-30, 0, 5, 10, 48].map((yaw, index) => ({ ...one, kind: 'eye' as const, yaw, faceHeight: 0.16 + index * 0.02 })));
+  assert.deepEqual(loose.yaw, [-30, 5, 48]);
+  assert.deepEqual([loose.faceHeight[0], loose.faceHeight[2]], [0.18, 0.22]);
 });
 
 test('셀카 표는 숫자만 담고, 자리마다 가운데 자세로 들면 바로 맞는다', () => {
