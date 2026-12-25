@@ -312,3 +312,17 @@ test('얼굴을 위아래로 옮기는 문장은 자리가 아니라 폰으로 �
   }
   assert.notEqual(selfiePhrase('face-up'), selfiePhrase('face-down'));
 });
+
+test('찍힌 비율의 기준은 예랑님이 기준으로 고른 사진에서 낸다. 한 자리에 3장이 안 되면 그 자리의 사진 전부에서 낸다', () => {
+  // 예랑님(2026-12-26): 새로 준 18장과 앞서 준 11장이 "기준이 될 셀카"다.
+  const photo = (lower: number, standard: boolean): SelfiePhoto => ({ kind: 'eye', a: 0.75, face: [0.4, 0.2, 0.45, 0.34], roll: 3, yaw: 10, lower, jaw: 0.7, noseL: 0.38, eyeMouth: 0.53, quality: 0.6, standard });
+  const others = [photo(0.7, false), photo(0.72, false), photo(0.74, false)];
+  const chosen = learnSelfies([...others, photo(0.44, true), photo(0.45, true), photo(0.46, true)]);
+  assert.deepEqual([chosen.photos, chosen.standard, chosen.spots[0]!.count], [6, 3, 6], '자리와 크기는 사진 전부로 낸다');
+  assert.equal(chosen.spots[0]!.lower![1], 0.45);
+  const mixed = learnSelfies([...others, photo(0.44, true), photo(0.46, true)]);
+  assert.equal(mixed.spots[0]!.lower![1], 0.7, '기준 사진이 2장뿐이면 다섯 장의 가운데');
+  assert.ok(chosen.spots[0]!.look![1] > mixed.spots[0]!.look![1], '턱이 짧게 찍힌 기준 사진 쪽이 더 위에서 찍힌 모습');
+  assert.ok(SELFIES.standard! >= 20 && SELFIES.standard! < SELFIES.photos);
+  assert.match(selfiesSource(SELFIES), /standard: \d+/);
+});

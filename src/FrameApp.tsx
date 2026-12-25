@@ -202,7 +202,7 @@ function FrameApp() {
         </View>
         <View style={s.themeBox}>
           <Text style={s.themeHeading}>셀카 찍기</Text>
-          <Text style={s.themeCaption} lineBreakStrategyIOS="hangul-word">앞 카메라가 켜져요. 폰을 든 대로 보고 폰 높이, 거리, 얼굴 자리를 한 줄씩 알려 줘요.</Text>
+          <Text style={s.themeCaption} lineBreakStrategyIOS="hangul-word">앞 카메라가 켜져요. 처음에 15초쯤 얼굴을 알려 주면 그 얼굴에 맞게 폰 높이, 거리, 얼굴 자리를 한 줄씩 알려 줘요. 기준에 95% 넘게 가까워지면 OK가 떠요. 얼굴을 알려 줄 때 사진은 안 찍어요.</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="셀카 카메라 열기" disabled={busy} onPress={() => dispatch({ type: 'open-selfie' })} style={({ pressed }) => [s.selfieButton, pressed && s.pressed]}>
             <Text style={s.selfieButtonText}>셀카 카메라 열기</Text>
           </Pressable>

@@ -50,6 +50,8 @@ export type SelfieSpot = {
 /** faceLight는 쓴 사진 전체에서 얼굴 밝기(0~1)의 [가장 어두운 값, 가운데, 가장 밝은 값]. 못 쟀으면 null. */
 export type SelfieTable = {
   photos: number; faceLight: Range | null; spots: SelfieSpot[];
+  /** 그 가운데 예랑님이 "기준이 될 셀카"로 고른 사진 수. 찍힌 비율의 기준은 이 사진들에서 낸다. */
+  standard?: number;
   /** 세로 인상을 맞추는 눈금. 없으면 세로 인상을 쓰지 않는다. */
   look?: LookScale | null;
 };

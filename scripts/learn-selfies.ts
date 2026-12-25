@@ -21,12 +21,15 @@ export type SelfiePhoto = {
   kind: SelfieKind; a: number; face: [number, number, number, number]; roll: number; yaw: number;
   light?: [number, number] | null; lower?: number | null; quality?: number; skip?: string;
   jaw?: number | null; noseL?: number | null; eyeMouth?: number | null;
+  /** 예랑님이 "기준이 될 셀카"로 고른 사진(2026-12-26). 찍힌 비율의 기준(세로 인상, 턱 쪽 비율)은 이 사진들에서 낸다. */
+  standard?: boolean;
 };
 
 type Measured = {
   kind: SelfieKind; faceHeight: number; faceX: number; faceY: number; roll: number; yaw: number; light: number | null; lower: number | null;
   /** 세로 인상에 쓸 비율. 얼굴 점을 믿기 어려운 사진(품질이 낮거나 많이 돌리거나 기울인 얼굴)은 null. */
   shape: { lower: number; jaw: number | null; noseL: number | null; eyeMouth: number | null } | null;
+  standard: boolean;
 };
 
 /** 보여 줄 순서. */
@@ -67,6 +70,7 @@ export function measureSelfie(photo: SelfiePhoto): Measured | null {
     lower: photo.lower != null && photo.lower > 0 && (photo.quality ?? 1) >= MIN_SHAPE_QUALITY ? photo.lower : null,
     shape: photo.lower != null && photo.lower > 0 && (photo.quality ?? 1) >= MIN_SHAPE_QUALITY && Math.abs(photo.yaw) < MAX_LOOK_ANGLE && Math.abs(photo.roll) < MAX_LOOK_ANGLE
       ? { lower: photo.lower, jaw: photo.jaw ?? null, noseL: photo.noseL ?? null, eyeMouth: photo.eyeMouth ?? null } : null,
+    standard: photo.standard === true,
   };
 }
 
@@ -98,11 +102,20 @@ function range(values: readonly number[], widen: (middle: number) => [number, nu
 }
 const around = (half: number) => (middle: number): [number, number] => [middle - half, middle + half];
 
+/** 한 자리에 기준 사진이 이만큼은 있어야 그 사진들만으로 비율 기준을 낸다. */
+export const STANDARD_MIN = 3;
+
 export function learnSpot(id: string, kind: SelfieKind, photos: readonly Measured[], scale: LookScale | null = null): SelfieSpot {
   const few = Math.max(0, 3 - photos.length);
   const of = (key: 'faceHeight' | 'faceX' | 'faceY' | 'roll' | 'yaw') => photos.map((photo) => photo[key]);
-  const lowers = photos.flatMap((photo) => photo.lower ?? []);
-  const looks = scale ? photos.flatMap((photo) => lookIndex(photo.shape, scale) ?? []) : [];
+  // 찍힌 비율의 기준은 예랑님이 기준으로 고른 사진에서 낸다. 그런 사진이 이 자리에 3장이 안 되면 자리의 사진 전부에서 낸다.
+  const chosen = photos.filter((photo) => photo.standard);
+  const pick = <T,>(of: (photo: Measured) => T | null): T[] => {
+    const all = (list: readonly Measured[]) => list.flatMap((photo) => of(photo) ?? []);
+    return all(chosen).length >= STANDARD_MIN ? all(chosen) : all(photos);
+  };
+  const lowers = pick((photo) => photo.lower);
+  const looks = scale ? pick((photo) => lookIndex(photo.shape, scale)) : [];
   return {
     id, kind, count: photos.length,
     faceHeight: range(of('faceHeight'), (middle) => [middle / MIN_SIZE, middle * MIN_SIZE]),
@@ -123,6 +136,7 @@ export function learnSelfies(photos: readonly SelfiePhoto[]): SelfieTable {
   const lights = measured.flatMap((photo) => photo.light ?? []);
   return {
     photos: measured.length,
+    standard: measured.filter((photo) => photo.standard).length,
     faceLight: lights.length ? [round(Math.min(...lights)), round(quantile(lights, 0.5)), round(Math.max(...lights))] : null,
     look,
     spots,
@@ -133,12 +147,14 @@ export function selfiesSource(table: SelfieTable): string {
   return `import type { SelfieTable } from './selfie.ts';
 
 /**
- * 셀카 표. 손으로 고치지 않는다. scripts/learn-selfies.ts가 예랑님이 고른 잘 찍은 셀카 ${table.photos}장을 잰 값에서 만들었다.
+ * 셀카 표. 손으로 고치지 않는다. scripts/learn-selfies.ts가 예랑님이 준 잘 찍은 셀카 ${table.photos}장을 잰 값에서 만들었다.
+ * 그 가운데 ${table.standard ?? 0}장은 예랑님이 "기준이 될 셀카"로 고른 것이고, 턱 쪽 길이 비율과 세로 인상의 범위는 그 사진들에서 낸다(자리에 3장이 안 되면 자리의 사진 전부).
  * 자리마다 묶인 사진들의 얼굴 크기, 자리, 기울기, 돌린 정도, 턱 쪽 길이 비율, 세로 인상의 [작은 쪽, 가운데, 큰 쪽]만 있다. 사진이나 계정 이름은 없다.
  * look은 세로 인상을 맞추는 눈금(비율마다 [평균, 퍼진 정도])이다.
  */
 export const SELFIES: SelfieTable = {
   photos: ${table.photos},
+  standard: ${table.standard ?? 0},
   faceLight: ${JSON.stringify(table.faceLight)},
   look: ${JSON.stringify(table.look)},
   spots: [
