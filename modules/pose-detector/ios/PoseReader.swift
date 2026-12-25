@@ -51,7 +51,7 @@ enum PoseReader {
 
     /// 앱으로 넘기는 숫자 줄: [가로÷세로, 사람 있음(0/1), x, y, 너비, 높이, 관절 13개 x (x, y, 자신감), 흐림(못 쟀으면 -1), 읽은 부분 x, y, 너비, 높이, 사람 밝기, 배경 밝기(못 쟀으면 -1),
     ///  얼굴 있음(0/1), 얼굴 x, y, 너비, 높이, 기울기, 좌우 돌림, 위아래(도), 얼굴 품질(0~1, 못 쟀으면 -1), 뒤집힘(0/1),
-    ///  얼굴 밝기, 화면 전체 밝기(0~1, 못 쟀으면 -1)]
+    ///  얼굴 밝기, 화면 전체 밝기(0~1, 못 쟀으면 -1), 얼굴 비율 있음(0/1), lower, side, wide]
     /// src/domain/observation-values.ts와 짝이 맞아야 한다.
     var values: [Double] {
       let box = person ?? .zero
@@ -59,7 +59,7 @@ enum PoseReader {
       return head + landmarks.flatMap { [$0?.x ?? 0, $0?.y ?? 0, $0?.confidence ?? 0] } + [blur ?? -1]
         + [content.minX, content.minY, content.width, content.height].map { Double($0) }
         + [light?.person ?? -1, light?.back ?? -1]
-        + faceValues + [mirrored ? 1 : 0] + faceLightValues
+        + faceValues + [mirrored ? 1 : 0] + faceLightValues + faceShapeValues
     }
 
     private var faceValues: [Double] {
@@ -70,6 +70,11 @@ enum PoseReader {
     private var faceLightValues: [Double] {
       guard let light = face?.light else { return [-1, -1] }
       return [light.face, light.frame]
+    }
+
+    private var faceShapeValues: [Double] {
+      guard let shape = face?.shape else { return [0, 0, 0, 0] }
+      return [1, shape.lower, shape.side, shape.wide]
     }
   }
 
@@ -88,6 +93,21 @@ enum PoseReader {
     var quality: Double? = nil
     /// 얼굴 틀 안의 평균 밝기와 장면 전체의 평균 밝기(0~1). 잴 수 없으면 nil.
     var light: (face: Double, frame: Double)? = nil
+    /// 보이는 얼굴 비율. 윤곽 점을 못 찾으면(머리카락이 얼굴을 덮은 사진 등) nil. FaceShape를 본다.
+    var shape: FaceShape? = nil
+  }
+
+  /// 보이는 얼굴 비율(윤곽 점으로 잼). 두 눈을 잇는 선이 수평이 되게 세운 뒤, 장면의 가로세로 비를 반영한 길이로 잰다.
+  /// - lower: (입 가운데~턱 끝) ÷ (두 눈 가운데~입 가운데), 세로 거리. 위에서 찍거나 턱을 당기면 작아진다.
+  /// - side: ln((코 가운데~왼쪽 윤곽) ÷ (코 가운데~오른쪽 윤곽)). 정면이면 0이고 yaw와 같은 부호(코가 오른쪽을 향하면 +).
+  ///   완전한 옆얼굴 쪽으로 갈수록 크게 흔들려서 ±2.5에서 자른다.
+  /// - wide: 윤곽의 가장 넓은 가로 폭 ÷ (두 눈 가운데~턱 끝).
+  /// 18장을 좌우로 뒤집어 다시 쟀을 때 lower는 가운데 0.015(최대 0.07), wide는 0.03(최대 0.11) 흔들렸다.
+  /// side는 부호가 바뀌고 크기는 0.1쯤 달랐다(|side|가 1.2를 넘는 옆얼굴에서는 0.5~0.7).
+  struct FaceShape {
+    let lower: Double
+    let side: Double
+    let wide: Double
   }
 
   enum ReadError: LocalizedError {
@@ -468,7 +488,7 @@ enum PoseReader {
     let kept = same.flatMap { candidate in area(candidate) >= area(largest ?? candidate) * keepShare ? candidate : nil }
     let challenged = kept.flatMap { mine in largest.map { area($0) >= area(mine) * 2 && overlapRatio($0, mine) < 0.3 } } ?? false
     guard let main = kept ?? largest ?? faceFallback(faces: faces) else {
-      return Reading(frameAspect: frameAspect, person: nil, landmarks: empty, face: mainFace(faces, in: nil, handler: handler))
+      return Reading(frameAspect: frameAspect, person: nil, landmarks: empty, face: mainFace(faces, in: nil, handler: handler, frameAspect: frameAspect))
     }
 
     // 주인공과 가장 많이 겹치는 관절 묶음을 고른다. 겹치지 않으면 다른 사람의 관절이라 버린다.
@@ -493,7 +513,7 @@ enum PoseReader {
     let person = silhouette.map { box in poseBox.map { box.union($0) } ?? box } ?? rough
     var reading = Reading(frameAspect: frameAspect, person: person, landmarks: pose)
     reading.challenged = challenged
-    reading.face = mainFace(faces, in: person, handler: handler)
+    reading.face = mainFace(faces, in: person, handler: handler, frameAspect: frameAspect)
     return reading
   }
 
@@ -510,7 +530,7 @@ enum PoseReader {
 
   /// 주인공의 얼굴: 얼굴 가운데가 사람 틀 안에 있는 얼굴 중 가장 큰 것. 사람을 못 찾았으면 가장 큰 얼굴.
   /// 얼굴을 찾았을 때만 품질을 한 번 더 잰다(그 얼굴 하나만).
-  private static func mainFace(_ faces: [VNFaceObservation], in person: CGRect?, handler: VNImageRequestHandler) -> FaceReading? {
+  private static func mainFace(_ faces: [VNFaceObservation], in person: CGRect?, handler: VNImageRequestHandler, frameAspect: Double) -> FaceReading? {
     let inside = faces.filter { face in
       let box = flip(face.boundingBox)
       return person.map { $0.contains(CGPoint(x: box.midX, y: box.midY)) } ?? true
@@ -520,8 +540,41 @@ enum PoseReader {
     var reading = FaceReading(box: flip(face.boundingBox), roll: -degrees(face.roll), yaw: degrees(face.yaw), pitch: degrees(face.pitch))
     let quality = VNDetectFaceCaptureQualityRequest()
     quality.inputFaceObservations = [face]
-    if (try? handler.perform([quality])) != nil, let value = quality.results?.first?.faceCaptureQuality { reading.quality = Double(value) }
+    let marks = VNDetectFaceLandmarksRequest()
+    marks.revision = VNDetectFaceLandmarksRequestRevision3
+    marks.inputFaceObservations = [face]
+    if (try? handler.perform([quality, marks])) != nil {
+      if let value = quality.results?.first?.faceCaptureQuality { reading.quality = Double(value) }
+      if let found = marks.results?.first { reading.shape = faceShape(found, frameAspect: frameAspect) }
+    }
     return reading
+  }
+
+  /// FaceShape를 잰다. 좌표는 장면 기준(가로는 frameAspect를 곱해 세로와 같은 단위로, 아래가 +).
+  static func faceShape(_ face: VNFaceObservation, frameAspect: Double) -> FaceShape? {
+    guard let marks = face.landmarks, let contour = marks.faceContour, let lips = marks.outerLips, let nose = marks.nose,
+          let leftEye = marks.leftEye, let rightEye = marks.rightEye else { return nil }
+    let box = face.boundingBox, aspect = CGFloat(frameAspect)
+    func points(_ region: VNFaceLandmarkRegion2D) -> [CGPoint] {
+      region.normalizedPoints.map { CGPoint(x: (box.minX + $0.x * box.width) * aspect, y: 1 - (box.minY + $0.y * box.height)) }
+    }
+    func center(_ list: [CGPoint]) -> CGPoint {
+      CGPoint(x: list.map(\.x).reduce(0, +) / CGFloat(list.count), y: list.map(\.y).reduce(0, +) / CGFloat(list.count))
+    }
+    let a = center(points(leftEye)), b = center(points(rightEye))
+    let eyes = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+    // 두 눈이 수평이 되게 세운다. 눈 가운데가 (0, 0)이고 아래가 +.
+    let angle = atan2(b.y - a.y, b.x - a.x)
+    let upright = { (p: CGPoint) -> CGPoint in
+      let dx = p.x - eyes.x, dy = p.y - eyes.y
+      return CGPoint(x: dx * cos(-angle) - dy * sin(-angle), y: dx * sin(-angle) + dy * cos(-angle))
+    }
+    let outline = points(contour).map(upright), mouth = upright(center(points(lips))), noseX = center(points(nose).map(upright)).x
+    guard let chin = outline.max(by: { $0.y < $1.y }), let left = outline.min(by: { $0.x < $1.x }), let right = outline.max(by: { $0.x < $1.x }),
+          mouth.y > 0, chin.y > mouth.y else { return nil }
+    let tiny: CGFloat = 1e-4
+    let side = log(Double(max(noseX - left.x, tiny)) / Double(max(right.x - noseX, tiny)))
+    return FaceShape(lower: Double((chin.y - mouth.y) / mouth.y), side: min(2.5, max(-2.5, side)), wide: Double((right.x - left.x) / chin.y))
   }
 
   /// 직전 주인공이 가장 큰 사람 넓이의 이 비율 이상이면 계속 그 사람을 본다.
