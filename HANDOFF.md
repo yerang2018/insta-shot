@@ -2,7 +2,7 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
-## 2026-12-26 02:40: theme mode (Claude, cloud for the screens, Mac for the table and rules)
+## 2026-12-26 01:30: theme mode (Claude, cloud for the screens, Mac for the table and rules)
 
 예랑님 asked for themes (카페, 학교, 길거리): they pick photos they like per theme, the app measures them and gives live feedback for the chosen theme. On 2026-12-26 they said to build it as recommended. Decisions are in DESIGN.md 12-2: street first, the app suggests one composition and the user changes it, pose is only a suggestion, no colour correction yet.
 
