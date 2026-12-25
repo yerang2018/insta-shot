@@ -22,6 +22,13 @@ export type Observation = {
   blur?: number;
   /** 사람 틀 안과 밖의 평균 밝기(0~1). 역광 판단용. 못 쟀으면 없다. 아직 안내에는 쓰지 않는다. */
   light?: { person: number; back: number };
+  /** 주인공의 얼굴. 못 찾았으면 없다. */
+  face?: ObservedFace;
+  /**
+   * 카메라가 이 장면을 좌우로 뒤집어 넘겼는지(앞 카메라). 사진에는 없다.
+   * 좌표와 각도는 들어온 그대로다. 화면에 보이는 모습과 맞추려면 mirrorObservation을 한 곳에서 한 번만 쓴다.
+   */
+  mirrored?: boolean;
   /** 사진에서 실제로 읽은 부분(0~1). 화면 캡처의 위아래 띠를 잘라 냈을 때만 있다. 다른 좌표는 모두 이 안을 기준으로 한다. */
   content?: NormalizedBox;
   /** 지금 카메라 배율(화면에 보이는 값, 1배가 1). 사진에는 없다. */
@@ -29,6 +36,36 @@ export type Observation = {
   /** 이 폰에서 가장 넓게 찍는 배율(화면에 보이는 값). */
   minShownZoom?: number;
 };
+
+/**
+ * 얼굴 하나. box는 사람 틀과 같은 좌표(0~1, 왼쪽 위가 0). 각도는 도 단위이고 장면에 보이는 그대로 잰다.
+ * - roll: 머리 꼭대기가 장면의 오른쪽으로 기울면 +.
+ * - yaw: 코가 장면의 오른쪽을 향하면 +.
+ * - pitch: Apple Vision 값 그대로. 부호(고개를 들면 +인지 -인지)는 아직 폰에서 확인하지 않았다.
+ *   2026-12-26 셀카 7장은 턱을 당긴 사진도 든 사진도 +11~+26이었다. 쓸 때는 절대값보다 사진끼리의 차이로 쓴다.
+ * - quality: Vision 얼굴 품질(0~1). 흐리거나 가려지거나 옆을 보면 낮다. 7장은 0.38~0.51.
+ * 같은 사진을 좌우로 뒤집어 재면 roll과 yaw는 부호만 바뀌어야 하지만 실제로는 10~15도쯤 흔들린다. 5도 단위의 판정에는 쓰지 않는다.
+ */
+export type ObservedFace = { box: NormalizedBox; roll: number; yaw: number; pitch: number; quality?: number };
+
+/**
+ * 좌우로 뒤집은 관측값. x는 1-x로, 왼쪽·오른쪽 관절은 서로 바꾸고, roll과 yaw는 부호를 바꾼다. pitch와 밝기는 그대로.
+ * 폰 기울기 rollDegrees도 화면 기준이라 부호를 바꾼다. mirrored 표시는 뒤집는다.
+ */
+export function mirrorObservation(observation: Observation): Observation {
+  const flipBox = (box: NormalizedBox): NormalizedBox => ({ ...box, x: 1 - box.x - box.width });
+  const landmarks: Observation['landmarks'] = {};
+  for (const [joint, point] of Object.entries(observation.landmarks) as [PoseJoint, NormalizedPoint | undefined][]) {
+    if (!point) continue;
+    const other = (joint.startsWith('left') ? `right${joint.slice(4)}` : joint.startsWith('right') ? `left${joint.slice(5)}` : joint) as PoseJoint;
+    landmarks[other] = { ...point, x: 1 - point.x };
+  }
+  const mirrored: Observation = { ...observation, person: observation.person && flipBox(observation.person), landmarks, mirrored: !observation.mirrored };
+  if (observation.face) mirrored.face = { ...observation.face, box: flipBox(observation.face.box), roll: -observation.face.roll, yaw: -observation.face.yaw };
+  if (observation.content) mirrored.content = flipBox(observation.content);
+  if (observation.rollDegrees != null) mirrored.rollDegrees = -observation.rollDegrees;
+  return mirrored;
+}
 
 /** 아이폰 1배 렌즈로 찍은 사진에서, 긴 변의 절반이 보는 각도의 탄젠트(세로 사진이면 위아래로 약 69도). */
 const HALF_LONG_SIDE = 0.692;
@@ -167,5 +204,12 @@ export function projectIntoGuide(observation: Observation, targetAspect: number)
   if (observation.shownZoom != null && Number.isFinite(observation.shownZoom)) projected.shownZoom = observation.shownZoom;
   if (observation.minShownZoom != null && Number.isFinite(observation.minShownZoom)) projected.minShownZoom = observation.minShownZoom;
   if (typeof observation.blur === 'number' && Number.isFinite(observation.blur)) projected.blur = observation.blur;
+  if (observation.face && isUsableBox(observation.face.box)) {
+    // 얼굴 틀은 비교 틀 기준으로 옮기되 자르지 않는다(틀 밖으로 조금 나간 얼굴도 크기와 자리를 잴 수 있게).
+    const { box } = observation.face;
+    projected.face = { ...observation.face, box: { x: toGuideX(box.x), y: toGuideY(box.y), width: box.width / guide.width, height: box.height / guide.height } };
+  }
+  if (observation.light) projected.light = observation.light;
+  if (observation.mirrored != null) projected.mirrored = observation.mirrored;
   return projected;
 }
