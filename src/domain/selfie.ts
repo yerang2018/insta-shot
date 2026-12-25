@@ -415,8 +415,11 @@ const SWITCH_INSIDE_MS = 600;
 const SWITCH_MARGIN = 0.3;
 /** 같은 자리의 좌우도 반대쪽이 이만큼 더 가까워야 바꾼다. 얼굴이 한가운데 있을 때 왼쪽·오른쪽 안내가 번갈아 뜨지 않게 한다. */
 const FLIP_MARGIN = 0.15;
-/** 얼굴 각도와 밝기 안내를 이만큼 말해도 그대로면 그만 말한다. 각도 값이 흔들려서 맞게 했는데도 틀렸다고 읽힐 수 있고, 빛은 바꿀 수 없는 곳도 있다. */
-const SOFT_GIVE_UP_MS = 8000;
+/**
+ * 밝기 안내를 이어서 이만큼 말해도 그대로면 그만 말한다. 빛은 바꿀 수 없는 곳도 있다.
+ * 얼굴 각도(위아래, 기울기, 돌림)는 그만두지 않는다: 기준 셀카와 각도가 다른데 초록불을 주면 OK가 뜻이 없어진다.
+ */
+const LIGHT_GIVE_UP_MS = 8000;
 /** 장면이 이만큼 끊기면 이어진 촬영으로 보지 않는다. */
 const FRAME_GAP_MS = 1500;
 
@@ -436,11 +439,11 @@ export function createSelfieSession(
   let displayed: SelfieChoice | null = null;
   let candidate: string | null = null, candidateSinceMs = 0;
   let holdSinceMs: number | null = null;
-  let softSinceMs: number | null = null, softWaived = false;
+  let lightSinceMs: number | null = null, lightWaived = false;
 
   function reset() {
     smoothed = null; lastUpdateMs = null; lastSeenMs = null; seenSinceMs = null; pick = null; rival = null;
-    displayed = null; candidate = null; holdSinceMs = null; softSinceMs = null; softWaived = false;
+    displayed = null; candidate = null; holdSinceMs = null; lightSinceMs = null; lightWaived = false;
   }
 
   function smooth(now: SelfieReading, elapsedMs: number): SelfieReading {
@@ -460,7 +463,7 @@ export function createSelfieSession(
     const best = ranked[0];
     if (!best) return null;
     const take = (choice: SpotChoice) => {
-      pick = { id: choice.spot.id, flipped: choice.flipped }; rival = null; softSinceMs = null; softWaived = false;
+      pick = { id: choice.spot.id, flipped: choice.flipped }; rival = null; lightSinceMs = null; lightWaived = false;
       return choice.flipped ? flipSpot(choice.spot) : choice.spot;
     };
     if (!pick) return seenSinceMs == null || nowMs - seenSinceMs < FIRST_PICK_MS ? null : take(best);
@@ -484,7 +487,7 @@ export function createSelfieSession(
     const raw = heldSideways(observation) ? null : readSelfie(observation, table.look ?? null);
     if (!raw) {
       const gone = lastSeenMs == null ? Infinity : nowMs - lastSeenMs;
-      if (gone >= GONE_RESET_MS) { pick = null; rival = null; softWaived = false; softSinceMs = null; }
+      if (gone >= GONE_RESET_MS) { pick = null; rival = null; lightWaived = false; lightSinceMs = null; }
       seenSinceMs = null;
       // 얼굴을 잠깐 놓친 것이면 직전 안내를 그대로 둔다.
       if (gone < timing.lostGraceMs && displayed) return { ...displayed, ready: false, spot: null, target: null, reading: smoothed, score: null, personal: false };
@@ -503,12 +506,16 @@ export function createSelfieSession(
 
     const height = heightOf(spot, heights), personal = heights?.[spot.id] != null;
     const saying = displayed && selfieAxis(displayed.instruction) ? displayed.instruction : null;
-    let wanted = chooseSelfieInstruction(smoothed, spot, saying, config, !softWaived, table.faceLight, height, personal);
+    let wanted = chooseSelfieInstruction(smoothed, spot, saying, config, true, lightWaived ? null : table.faceLight, height, personal);
     const axis = selfieAxis(wanted.instruction);
-    if (axis != null && SOFT.includes(axis)) {
-      if (softSinceMs == null) softSinceMs = nowMs;
-      else if (nowMs - softSinceMs >= SOFT_GIVE_UP_MS) { softWaived = true; wanted = chooseSelfieInstruction(smoothed, spot, saying, config, false, null, height, personal); }
-    } else if (axis != null) { softSinceMs = null; softWaived = false; }
+    if (axis === 'light') {
+      if (lightSinceMs == null) lightSinceMs = nowMs;
+      else if (nowMs - lightSinceMs >= LIGHT_GIVE_UP_MS) { lightWaived = true; wanted = chooseSelfieInstruction(smoothed, spot, saying, config, true, null, height, personal); }
+    } else {
+      lightSinceMs = null;
+      // 폰을 옮기라는 말이 나왔으면 빛도 달라졌을 수 있으니 밝기를 다시 본다.
+      if (axis != null && !SOFT.includes(axis)) lightWaived = false;
+    }
 
     // 새 안내는 잠깐 이어져야 바꾼다. 다 맞아서 거두는 것은 더 빨리 한다.
     if (!displayed || selfieAxis(displayed.instruction) == null && displayed.instruction !== 'hold') { displayed = wanted; candidate = null; }
@@ -524,10 +531,10 @@ export function createSelfieSession(
     if (displayed.instruction === 'hold') { if (holdSinceMs == null) holdSinceMs = nowMs; } else holdSinceMs = null;
     const ready = holdSinceMs != null && nowMs - holdSinceMs >= timing.readyDelayMs;
     // 점수와 초록불이 서로 다른 말을 하지 않게 맞춘다: 초록불이면 OK 선 이상, 아니면 그 아래.
-    const raw100 = selfieScore(smoothed, spot, config, !softWaived, table.faceLight, height, personal);
+    const raw100 = selfieScore(smoothed, spot, config, true, lightWaived ? null : table.faceLight, height, personal);
     const score = ready ? Math.max(SCORE_OK, raw100) : Math.min(SCORE_OK - 1, raw100);
     return { ...displayed, ready, spot, target: selfieTarget(smoothed, spot), reading: smoothed, score, personal };
   }
 
-  return { update, reset, setHeights(next) { heights = next; pick = null; rival = null; softSinceMs = null; softWaived = false; } };
+  return { update, reset, setHeights(next) { heights = next; pick = null; rival = null; lightSinceMs = null; lightWaived = false; } };
 }

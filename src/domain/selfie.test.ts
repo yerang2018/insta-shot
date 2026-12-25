@@ -232,12 +232,25 @@ test('자세를 크게 바꾸면 조금 뒤 다른 자리로 갈아타고, 잠�
   assert.equal(run(between, { lift: -9 }, 2400, 1500).spot?.id, 'many');
 });
 
-test('고개 각도 안내는 8초 말해도 그대로면 그만 말하고 초록불을 준다', () => {
+test('얼굴 각도 안내는 맞을 때까지 말하고, 밝기 안내만 8초 뒤에 그만한다', () => {
   const session = createSelfieSession(table(spot('turn', { kind: 'turn', yaw: [28, 49, 70] })));
   assert.equal(run(session, { yaw: 0 }, 0, 3000).instruction, 'turn-more');
-  assert.equal(run(session, { yaw: 0 }, 3100, 4000).ready, false);
-  const waived = run(session, { yaw: 0 }, 7200, 3000);
-  assert.deepEqual([waived.instruction, waived.ready], ['hold', true]);
+  const later = run(session, { yaw: 0 }, 3100, 17000);
+  assert.deepEqual([later.instruction, later.ready], ['turn-more', false], '기준 셀카와 각도가 다르면 20초가 지나도 초록불을 주지 않는다');
+  assert.ok(later.score! < 95);
+  // 각도를 하나 고친 뒤 다른 각도 안내가 나와도 앞의 시간과 합쳐 세지 않는다.
+  const fixed = run(session, { yaw: 45 }, 20200, 2500);
+  assert.deepEqual([fixed.instruction, fixed.ready], ['hold', true]);
+  assert.equal(run(session, { yaw: 45, roll: 40 }, 22800, 3000).instruction, 'tilt-head-less');
+
+  const dark = createSelfieSession({ ...table(spot('a')), faceLight: [0.3, 0.5, 0.7] });
+  assert.equal(run(dark, { light: 0.05 }, 0, 3000).instruction, 'face-dark');
+  const waived = run(dark, { light: 0.05 }, 3100, 7000);
+  assert.deepEqual([waived.instruction, waived.ready], ['hold', true], '빛은 못 바꾸는 곳이 있어 8초 뒤에는 그만 말한다');
+  assert.ok(waived.score! >= 95);
+  // 폰을 옮기라는 말이 나온 뒤에는 밝기를 다시 본다.
+  run(dark, { light: 0.05, lift: -8 }, 10200, 1500);
+  assert.equal(run(dark, { light: 0.05 }, 11800, 2500).instruction, 'face-dark');
 });
 
 test('얼굴을 잠깐 놓치면 직전 안내를 두고, 계속 안 보이면 얼굴을 넣으라고 한다', () => {
