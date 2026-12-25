@@ -328,12 +328,17 @@ export default function CaptureScreen({ recommend, theme, startFront, references
         return old.label === label && old.score === score && old.box?.x === box?.x && old.box?.y === box?.y && old.box?.width === box?.width && old.box?.height === box?.height ? old : { label, box, score };
       });
       if (live.current.debugOn) {
-        const now = output.reading;
+        const now = output.reading, spot = output.spot;
+        // 낮에 화면 기록 한 번으로 숫자를 맞출 수 있게, 지금 값 옆에 그 자리의 기준 범위를 같이 적는다.
+        const basis = (range: readonly number[] | null | undefined, show: (value: number) => string) => range ? `(기준 ${show(range[0]!)}~${show(range[2]!)})` : '';
+        const percent = (value: number) => `${Math.round(value * 100)}`, whole = (value: number) => String(Math.round(value) || 0), two = (value: number) => value.toFixed(2);
         setDebugText(!now ? '얼굴 없음' : [
-          `자리 ${output.spot?.id ?? '-'}`, `폰 높이 ${now.lift == null ? '-' : `${now.lift.toFixed(0)}도`}`, `크기 ${Math.round(now.faceHeight * 100)}%`,
-          `가로 ${Math.round(now.faceX * 100)}%`, `세로 ${Math.round(now.faceY * 100)}%`, `기울기 ${now.roll.toFixed(0)}도`, `돌림 ${now.yaw.toFixed(0)}도`,
-          `턱 ${now.lower == null ? '-' : now.lower.toFixed(2)}`, `세로 인상 ${now.look == null ? '-' : now.look.toFixed(2)}`, `얼굴 각도 ${now.pitch == null ? '-' : `${now.pitch.toFixed(0)}도`}${output.spot?.pitch ? `(기준 ${output.spot.pitch[0].toFixed(0)}~${output.spot.pitch[2].toFixed(0)})` : ''}`, `밝기 ${now.light == null ? '-' : now.light.toFixed(2)}`,
-          `점수 ${output.score ?? '-'}`, `높이 ${output.spot ? heightOf(output.spot, live.current.heights)?.join('~') ?? '-' : '-'}${output.personal ? '(내 얼굴)' : ''}`, `더 뒤집기 ${read.mirrored == null ? '-' : read.mirrored ? '예' : '아니오'}`,
+          `자리 ${spot?.id ?? '-'}`, `폰 높이 ${now.lift == null ? '-' : `${whole(now.lift)}도`}${basis(spot ? heightOf(spot, live.current.heights) : null, whole)}${output.personal ? '(내 얼굴)' : ''}`,
+          `크기 ${percent(now.faceHeight)}%${basis(spot?.faceHeight, percent)}`, `가로 ${percent(now.faceX)}%${basis(spot?.faceX, percent)}`, `세로 ${percent(now.faceY)}%${basis(spot?.faceY, percent)}`,
+          `기울기 ${whole(now.roll)}도${basis(spot?.roll, whole)}`, `돌림 ${whole(now.yaw)}도${basis(spot?.yaw, whole)}`,
+          `얼굴 각도 ${now.pitch == null ? '-' : `${whole(now.pitch)}도`}${basis(spot?.pitch, whole)}`, `세로 인상 ${now.look == null ? '-' : two(now.look)}${basis(spot?.look, two)}`,
+          `턱 ${now.lower == null ? '-' : two(now.lower)}`, `밝기 ${now.light == null ? '-' : two(now.light)}`,
+          `점수 ${output.score ?? '-'}`, `더 뒤집기 ${read.mirrored == null ? '-' : read.mirrored ? '예' : '아니오'}`,
         ].join(' · '));
       }
       return;
