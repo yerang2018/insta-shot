@@ -287,7 +287,7 @@ test('셀카 표는 숫자만 담고, 자리마다 가운데 자세로 들면 �
   for (const item of SELFIES.spots) {
     for (const range of [item.faceHeight, item.faceX, item.faceY, item.roll, item.yaw, ...(item.lower ? [item.lower] : [])]) assert.ok(range[0] <= range[1] && range[1] <= range[2], item.id);
     const lift = KIND_LIFT[item.kind];
-    const now: SelfieReading = { faceHeight: item.faceHeight[1], faceWidth: item.faceHeight[1], faceX: item.faceX[1], faceY: item.faceY[1], roll: item.roll[1], yaw: item.yaw[1], scale: 1, light: null, lower: item.lower ? item.lower[1] : null, lift: lift ? lift[1] : null, phoneRoll: 0 };
+    const now: SelfieReading = { faceHeight: item.faceHeight[1], faceWidth: item.faceHeight[1], faceX: item.faceX[1], faceY: item.faceY[1], roll: item.roll[1], yaw: item.yaw[1], scale: 1, light: null, lower: item.lower ? item.lower[1] : null, look: item.look ? item.look[1] : null, lift: lift ? lift[1] : null, phoneRoll: 0 };
     assert.equal(chooseSelfieInstruction(now, item).instruction, 'hold', item.id);
     assert.equal(rankSpots(now, SELFIES)[0]!.spot.id, item.id, `${item.id}의 가운데 자세는 그 자리로 고른다`);
   }
