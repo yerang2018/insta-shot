@@ -44,6 +44,7 @@ for (index, image) in images.enumerated() {
     } ?? NSNull()
     var object: [String: Any] = ["frameAspect": reading.frameAspect, "person": person, "landmarks": landmarks]
     if let blur = reading.blur { object["blur"] = blur }
+    if let light = reading.light { object["light"] = ["person": light.person, "back": light.back] }
     if reading.content != CGRect(x: 0, y: 0, width: 1, height: 1) {
       object["content"] = ["x": Double(reading.content.minX), "y": Double(reading.content.minY), "width": Double(reading.content.width), "height": Double(reading.content.height)]
     }

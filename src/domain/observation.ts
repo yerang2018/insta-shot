@@ -20,6 +20,8 @@ export type Observation = {
   pitchDownDegrees?: number;
   /** 사람 자리가 얼마나 흐린지(0 또렷함 ~ 1 아주 흐림). 잴 수 없으면 없다. */
   blur?: number;
+  /** 사람 틀 안과 밖의 평균 밝기(0~1). 역광 판단용. 못 쟀으면 없다. 아직 안내에는 쓰지 않는다. */
+  light?: { person: number; back: number };
   /** 사진에서 실제로 읽은 부분(0~1). 화면 캡처의 위아래 띠를 잘라 냈을 때만 있다. 다른 좌표는 모두 이 안을 기준으로 한다. */
   content?: NormalizedBox;
   /** 지금 카메라 배율(화면에 보이는 값, 1배가 1). 사진에는 없다. */

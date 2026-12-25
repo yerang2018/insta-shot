@@ -13,7 +13,10 @@ import { DEFAULT_GUIDANCE_CONFIG, SCALE_BASIS_NAMES } from './domain/guidance';
 import { createGuidanceSession, type GuidanceOutput } from './domain/guidance-session';
 import { MAX_SHOWN_ZOOM, activeLensIndex, lensPresets, nextDragZoom, nextPinchZoom, shownZoomLabel } from './domain/lens';
 import { observationFromValues } from './domain/observation-values';
-import { CHOSEN_PHRASE, compositionName, FOLLOWING_PHRASE, FRAMING_NAMES, PHRASES, PICKING_PHRASE, recommendBasis, SIDE_NAMES } from './domain/phrases';
+import { AUTO_CARD_NAME, CARD_PICKING_NAME, cardNames, CHOSEN_PHRASE, compositionName, FIGURE_NOTE, FOLLOWING_PHRASE, FRAMING_NAMES, PHRASES, PICKING_PHRASE, recommendBasis, SIDE_NAMES, themeBasis, themeName } from './domain/phrases';
+import { cardShapes, type FigureShape } from './domain/theme-figure';
+import { createThemeRecommender, THEME_CONFIG, themeRecipe, type Theme, type ThemePick } from './domain/themes';
+import PoseFigure from './PoseFigure';
 import type { Photo } from './domain/session';
 import { readTilt, type ScreenRotation } from './domain/tilt';
 import { limbLine } from './domain/pose-limbs';
@@ -41,11 +44,15 @@ export type CameraSettings = {
   poseOn: boolean;
   /** 추천 구도에서 직접 고른 것. null인 쪽은 앱이 고른다. */
   wish: CompositionWish;
+  /** 테마에서 직접 고른 대표 구도. null이면 앱이 지금 장면을 보고 고른다. */
+  cardWish: string | null;
+  /** 테마의 제안 포즈를 옅은 사람 그림으로 보여 줄지. 초록불과는 상관없다. */
+  figureOn: boolean;
   /** 뒤 카메라에서 고른 배율. 고른 적이 없으면 null(1배). */
   zoom: number | null;
 };
 export const DEFAULT_CAMERA_SETTINGS: CameraSettings = {
-  flash: 'off', timer: 0, grid: true, level: false, guideOn: true, overlay: false, debugOn: false, poseOn: true, wish: { framing: null, side: null }, zoom: null,
+  flash: 'off', timer: 0, grid: true, level: false, guideOn: true, overlay: false, debugOn: false, poseOn: true, wish: { framing: null, side: null }, cardWish: null, figureOn: true, zoom: null,
 };
 
 type Shown = Pick<GuidanceOutput, 'phrase' | 'ready'>;
@@ -59,9 +66,11 @@ function Icon({ name, fallback, size = 22, color = '#FFF' }: { name: IconName; f
  * 촬영 화면. 배치는 아이폰 기본 카메라를 따르고(DESIGN.md 4번), 그 위에 레퍼런스 안내를 얹는다.
  * 분석은 전부 폰 안에서 하고, 셔터는 사람이 누른다.
  */
-export default function CaptureScreen({ recommend, references, active, reading, lastShot, settings, onSettings, onSelect, onCaptured, onOpenShot, onBack, onOpenProbe }: {
+export default function CaptureScreen({ recommend, theme, references, active, reading, lastShot, settings, onSettings, onSelect, onCaptured, onOpenShot, onBack, onOpenProbe }: {
   /** 레퍼런스 없이 추천 구도로 찍기. 이때 active와 reading은 쓰지 않는다. */
-  recommend: boolean; references: Photo[]; active: Photo | undefined; reading: ReferenceReading | undefined; lastShot: Photo | null;
+  recommend: boolean;
+  /** 테마로 찍을 때 그 테마(DESIGN.md 12-2번). recommend가 true일 때만 쓴다. */
+  theme: Theme | null; references: Photo[]; active: Photo | undefined; reading: ReferenceReading | undefined; lastShot: Photo | null;
   settings: CameraSettings; onSettings: (change: Partial<CameraSettings>) => void;
   /** 찍은 사진을 넘긴다. 앨범 저장이 실패하면 한 줄 안내를 돌려준다. */
   onSelect: (id: string) => void; onCaptured: (photo: Photo) => Promise<string | null>; onOpenShot: () => void; onBack: () => void; onOpenProbe?: () => void;
@@ -76,14 +85,14 @@ export default function CaptureScreen({ recommend, references, active, reading, 
   const lenses = useMemo(() => device
     ? lensPresets(device.physicalDevices.some((lens) => lens.type === 'ultra-wide-angle'), device.minZoom, device.zoomLensSwitchFactors)
     : [], [device]);
-  const { flash, timer, grid, level, guideOn, debugOn, poseOn, wish } = settings;
+  const { flash, timer, grid, level, guideOn, debugOn, poseOn, wish, figureOn } = settings;
   // 겹쳐 볼 레퍼런스가 없으면 겹쳐보기도 없다.
   const overlay = settings.overlay && !recommend;
   /** 화면에 "1"이라고 쓰는 배율의 카메라 값. 초광각이 있는 폰은 1이 아니다. */
   const oneX = lenses.find((lens) => lens.label === '1')?.zoom ?? device?.minZoom ?? 1;
   const activeZoom = (facing === 'back' ? settings.zoom : null) ?? oneX;
   // 두 손가락으로 벌리면 확대, 오므리면 축소. 기본 카메라처럼 화면의 5배까지만 간다.
-  const pinch = useRef({ minZoom: 1, maxZoom: 1, zoom: 1, enabled: false, overlay: false, startDistance: 0, startZoom: 1, oneX, width, onSettings });
+  const pinch = useRef({ minZoom: 1, maxZoom: 1, zoom: 1, enabled: false, overlay: false, startDistance: 0, startZoom: 1, oneX, width, onSettings, swiping: false, swipe: null as ((direction: 1 | -1) => void) | null });
   pinch.current.oneX = oneX;
   pinch.current.width = width;
   pinch.current.minZoom = device?.minZoom ?? 1;
@@ -96,18 +105,35 @@ export default function CaptureScreen({ recommend, references, active, reading, 
   const pinchResponder = useMemo(() => PanResponder.create({
     // 한 손가락은 가로채지 않는다. 눌러서 초점 맞추기와 배율 버튼이 그대로 동작해야 한다.
     onStartShouldSetPanResponder: () => false,
-    onMoveShouldSetPanResponder: (event) => pinch.current.enabled && !pinch.current.overlay && event.nativeEvent.touches.length === 2,
-    onPanResponderGrant: (event) => { pinch.current.startDistance = touchDistance(event.nativeEvent.touches); pinch.current.startZoom = pinch.current.zoom; },
+    onMoveShouldSetPanResponder: (event, gesture) => {
+      const touches = event.nativeEvent.touches.length;
+      if (touches === 2) return pinch.current.enabled && !pinch.current.overlay;
+      // 테마로 찍을 때는 한 손가락으로 옆으로 넘겨 대표 구도를 바꾼다. 눌러서 초점 맞추기와 헷갈리지 않게, 충분히 옆으로 간 뒤에만 받는다.
+      return touches === 1 && pinch.current.swipe != null && Math.abs(gesture.dx) > SWIPE_START && Math.abs(gesture.dx) > 2.5 * Math.abs(gesture.dy);
+    },
+    onPanResponderGrant: (event) => {
+      pinch.current.swiping = event.nativeEvent.touches.length === 1;
+      pinch.current.startDistance = touchDistance(event.nativeEvent.touches); pinch.current.startZoom = pinch.current.zoom;
+    },
     onPanResponderMove: (event) => {
       const state = pinch.current;
       const touches = event.nativeEvent.touches;
-      if (touches.length !== 2) { state.startDistance = 0; return; }
+      // 넘기다가 손가락을 하나 더 대면 확대로 넘어간다.
+      if (touches.length === 2) state.swiping = false;
+      if (touches.length !== 2 || !state.enabled || state.overlay) { state.startDistance = 0; return; }
       const distance = touchDistance(touches);
       // 손가락 하나를 뗐다가 다시 댄 뒤에는 그 자리에서 다시 시작한다.
       if (state.startDistance <= 0) { state.startDistance = distance; state.startZoom = state.zoom; return; }
       const zoom = nextPinchZoom(state.startZoom, distance / state.startDistance, state.minZoom, state.maxZoom);
       if (Math.abs(zoom - state.zoom) / state.zoom >= 0.01) state.onSettings({ zoom });
     },
+    onPanResponderRelease: (_event, gesture) => {
+      const state = pinch.current;
+      // 왼쪽으로 넘기면 다음 구도, 오른쪽으로 넘기면 이전 구도.
+      if (state.swiping && state.swipe && Math.abs(gesture.dx) >= SWIPE_DISTANCE) state.swipe(gesture.dx < 0 ? 1 : -1);
+      state.swiping = false;
+    },
+    onPanResponderTerminate: () => { pinch.current.swiping = false; },
   }), []);
   // 배율 버튼을 누른 채 옆으로 끌면 배율이 이어서 바뀐다. 그냥 누르면 그 렌즈로 간다.
   const lensDragResponder = useMemo(() => PanResponder.create({
@@ -159,18 +185,34 @@ export default function CaptureScreen({ recommend, references, active, reading, 
   const [countdown, setCountdown] = useState<number | null>(null);
 
   // 추천 구도: 지금 화면을 보고 표에서 고른 구도를 레퍼런스처럼 따라간다.
-  const recommender = useMemo(() => recommend ? createRecommender(COMPOSITION_TABLE, { framing: wish.framing, side: wish.side }) : null, [recommend, wish.framing, wish.side]);
-  const [pick, setPick] = useState<CompositionPick | null>(null);
+  // 테마로 찍기: 같은 흐름인데 구도를 그 테마의 대표 구도에서 고른다. 표에 없는 구도를 적어 둔 설정은 무시한다.
+  const cardWish = theme?.cards.some((card) => card.id === settings.cardWish) ? settings.cardWish : null;
+  const recommender = useMemo(() => !recommend ? null : theme ? createThemeRecommender(theme, { cardId: cardWish })
+    : createRecommender(COMPOSITION_TABLE, { framing: wish.framing, side: wish.side }), [recommend, theme, cardWish, wish.framing, wish.side]);
+  const [pick, setPick] = useState<CompositionPick | ThemePick | null>(null);
   useEffect(() => setPick(null), [recommender]);
-  const pickedRecipe = useMemo(() => pick && compositionRecipe(pick, COMPOSITION_TABLE), [pick]);
+  const themePick = theme && pick && 'cardId' in pick && pick.themeId === theme.id ? pick : null;
+  const pickedRecipe = useMemo(() => theme ? themePick && themeRecipe(themePick, theme) : pick && compositionRecipe(pick, COMPOSITION_TABLE), [pick, theme, themePick]);
+  const names = useMemo(() => theme ? cardNames(theme.cards) : {}, [theme]);
+  /** 지금 화면에 이름을 보여 줄 대표 구도: 직접 고른 것, 없으면 앱이 권한 것. */
+  const shownCard = theme?.cards.find((card) => card.id === (cardWish ?? themePick?.cardId)) ?? null;
+  const pickedCard = theme && themePick ? theme.cards.find((card) => card.id === themePick.cardId) ?? null : null;
+  const figure = useMemo<FigureShape[] | null>(() => figureOn && pickedCard && themePick ? cardShapes(pickedCard, themePick) : null, [figureOn, pickedCard, themePick]);
+  function stepCard(direction: 1 | -1) {
+    if (!theme || theme.cards.length === 0) return;
+    const count = theme.cards.length, at = shownCard ? theme.cards.indexOf(shownCard) : -1;
+    const next = at < 0 ? (direction > 0 ? 0 : count - 1) : (at + direction + count) % count;
+    onSettings({ cardWish: theme.cards[next]!.id });
+  }
   const recipe = recommend ? pickedRecipe : reading?.status === 'ready' ? reading.recipe : null;
   // 1차 범위는 다른 사람이 뒤 카메라로 찍어 주는 경우다. 셀카 안내는 아직 없다.
   const guiding = guideOn && recipe != null && facing === 'back';
+  pinch.current.swipe = theme && guideOn && facing === 'back' ? stepCard : null;
 
   // --- 실시간 안내 ---
   const detector = useMemo(() => getPoseDetector(), []);
   const session = useMemo(() => recipe
-    ? createGuidanceSession(recipe, recommend ? COMPOSITION_CONFIG : { ...DEFAULT_GUIDANCE_CONFIG, checkPose: poseOn }) : null, [recipe, recommend, poseOn]);
+    ? createGuidanceSession(recipe, recommend ? (theme ? THEME_CONFIG : COMPOSITION_CONFIG) : { ...DEFAULT_GUIDANCE_CONFIG, checkPose: poseOn }) : null, [recipe, recommend, theme, poseOn]);
   const gravity = useRef({ x: 0, y: -1, z: 0 });
   /** 지금 들어오는 장면의 비율. 장면이 안 들어오면 null이고, 그때는 센서만으로 폰 방향을 정한다. */
   const lastAspect = useRef<number | null>(null);
@@ -357,7 +399,7 @@ export default function CaptureScreen({ recommend, references, active, reading, 
       </View>}
       {overlay && <ReferenceOverlay key={references.map((photo) => photo.uri).join('|')} references={references} />}
       <GuideLayer width={width} height={previewHeight} frameAspect={scene.aspect} rotation={scene.rotation} recipe={guiding ? recipe : null}
-        phrase={overlay ? null : phrase} ready={ready} rollDegrees={scene.roll} showLevel={level} limb={guiding ? limb : null} debug={debugOn && guiding ? debugText : null} />
+        phrase={overlay ? null : phrase} ready={ready} rollDegrees={scene.roll} showLevel={level} limb={guiding ? limb : null} figure={guiding ? figure : null} debug={debugOn && guiding ? debugText : null} />
       {overlay && phrase && <View pointerEvents="none" style={s.lowPhraseRow}><Text style={[s.lowPhrase, ready && { backgroundColor: '#30D158', color: '#06210D' }]}>{phrase}</Text></View>}
       {focusMark && <Animated.View pointerEvents="none" style={[s.focusMark, { width: width * 0.19, height: width * 0.19, left: focusMark.x - width * 0.095, top: focusMark.y - width * 0.095,
         opacity: focusFade, transform: [{ scale: focusFade.interpolate({ inputRange: [0, 1], outputRange: [1.35, 1] }) }] }]} />}
@@ -369,6 +411,14 @@ export default function CaptureScreen({ recommend, references, active, reading, 
         return <Pressable key={lens.label} accessibilityRole="button" accessibilityLabel={`${lens.label}배`} accessibilityState={{ selected: on }} hitSlop={8}
           onPress={() => onSettings({ zoom: lens.zoom })} style={[s.lens, { width: pill.lens, height: pill.lens, borderRadius: pill.lens / 2 }, on && s.lensOn]}><Text style={[s.lensText, { fontSize: width * 0.039 }, on && { color: YELLOW }, iconTurn]}>{on ? `${shownZoomLabel(lens, activeZoom, oneX)}×` : lens.label}</Text></Pressable>;
       })}</View>}
+      {theme && guideOn && facing === 'back' && <View pointerEvents="box-none" style={[s.cardBar, { bottom: width * 0.038 + (lenses.length > 1 ? pill.lens + width * 0.028 : 0) }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="이전 구도" hitSlop={10} onPress={() => stepCard(-1)} style={({ pressed }) => [s.cardArrow, pressed && s.pressed]}><Icon name="chevron.left" fallback="‹" size={15} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={`구도 고르기. 지금 ${shownCard ? names[shownCard.id] : CARD_PICKING_NAME}`} onPress={() => setPicker(true)} style={({ pressed }) => [s.cardLabel, pressed && s.pressed]}>
+          <Text style={s.cardLabelText} numberOfLines={1}>{shownCard && cardWish == null && <Text style={{ color: YELLOW }}>추천  </Text>}{shownCard ? names[shownCard.id] : CARD_PICKING_NAME}</Text>
+          <View style={s.cardDots}>{theme.cards.map((card) => <View key={card.id} style={[s.cardDot, card.id === shownCard?.id && s.cardDotOn]} />)}</View>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="다음 구도" hitSlop={10} onPress={() => stepCard(1)} style={({ pressed }) => [s.cardArrow, pressed && s.pressed]}><Icon name="chevron.right" fallback="›" size={15} /></Pressable>
+      </View>}
     </View>
 
     <View style={[s.topRow, { top: pillTop, height: pill.height }]} pointerEvents="box-none">
@@ -376,9 +426,9 @@ export default function CaptureScreen({ recommend, references, active, reading, 
       <View style={s.topRight} pointerEvents="box-none">
         {timer > 0 && <View style={[s.topTimer, iconTurn]}><Icon name="timer" fallback="T" size={18} color={YELLOW} /><Text style={s.topTimerText}>{timer}</Text></View>}
         <View style={[s.pill, { height: pill.height, borderRadius: pill.height / 2, paddingHorizontal: width * 0.022, gap: width * 0.034 }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel={recommend ? '추천 구도 고르기' : '레퍼런스 사진 보기'} hitSlop={8} onPress={() => setPicker(true)}
+          <Pressable accessibilityRole="button" accessibilityLabel={theme ? '테마 구도 고르기' : recommend ? '추천 구도 고르기' : '레퍼런스 사진 보기'} hitSlop={8} onPress={() => setPicker(true)}
             style={({ pressed }) => [!recommend && s.pillThumb, { width: pill.thumb, height: pill.thumb, borderRadius: pill.thumb / 2 }, s.center, pressed && s.pressed]}>
-            {recommend || !active ? <View style={iconTurn}><Icon name="person.crop.rectangle" fallback="人" size={width * 0.05} color={wish.framing || wish.side ? YELLOW : '#FFF'} /></View>
+            {recommend || !active ? <View style={iconTurn}><Icon name="person.crop.rectangle" fallback="人" size={width * 0.05} color={(theme ? cardWish : wish.framing || wish.side) ? YELLOW : '#FFF'} /></View>
               : <Image source={{ uri: active.uri }} style={[{ width: pill.thumb, height: pill.thumb }, iconTurn]} resizeMode="cover" />}
           </Pressable>
           {device?.hasFlash && <Pressable accessibilityRole="button" accessibilityLabel={FLASH_LABELS[flash]} hitSlop={8} onPress={() => onSettings({ flash: next(FLASH_MODES, flash) })} style={({ pressed }) => [iconTurn, pressed && s.pressed]}>
@@ -430,13 +480,25 @@ export default function CaptureScreen({ recommend, references, active, reading, 
         <Tile icon="level" fallback="—" label="수평" on={level} onPress={() => onSettings({ level: !level })} />
         <Tile icon="text.bubble" fallback="말" label="실시간 안내" on={guideOn} onPress={() => onSettings({ guideOn: !guideOn })} />
         {!recommend && <Tile icon="figure.stand" fallback="人" label="포즈 안내" on={poseOn} onPress={() => onSettings({ poseOn: !poseOn })} />}
+        {theme && <Tile icon="figure.stand" fallback="人" label="제안 포즈" on={figureOn} onPress={() => onSettings({ figureOn: !figureOn })} />}
         {!recommend && <Tile icon="square.on.square" fallback="▣" label="겹쳐보기" on={overlay} onPress={() => onSettings({ overlay: !overlay })} />}
         {__DEV__ && <Tile icon="number" fallback="1" label="숫자 보기" on={debugOn} onPress={() => onSettings({ debugOn: !debugOn })} />}
         {__DEV__ && onOpenProbe && <Tile icon="figure.stand" fallback="人" label="포즈 테스트" on={false} onPress={() => { setPanel(false); onOpenProbe(); }} />}
       </View>
     </Sheet>
 
-    {recommend && <Sheet visible={picker} onClose={() => setPicker(false)}>
+    {theme && <Sheet visible={picker} onClose={() => setPicker(false)}>
+      <Text style={s.wishTitle}>{themeName(theme.id)}</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.cardStrip} accessibilityRole="radiogroup">
+        <CardTile name={AUTO_CARD_NAME} note="앱이 골라요" on={cardWish == null} shapes={null} onPress={() => { onSettings({ cardWish: null }); setPicker(false); }} />
+        {theme.cards.map((card) => <CardTile key={card.id} name={names[card.id] ?? card.id} note={cardWish == null && card.id === shownCard?.id ? '지금 추천' : `사진 ${card.count}장`} on={cardWish === card.id}
+          shapes={cardShapes(card)} onPress={() => { onSettings({ cardWish: card.id }); setPicker(false); }} />)}
+      </ScrollView>
+      <Text style={s.pickerStatus} lineBreakStrategyIOS="hangul-word">{FIGURE_NOTE}</Text>
+      <Text style={[s.pickerStatus, { marginTop: 4 }]}>{themeBasis(theme.id, theme.photos)}</Text>
+    </Sheet>}
+
+    {recommend && !theme && <Sheet visible={picker} onClose={() => setPicker(false)}>
       <Text style={s.wishTitle}>{pick ? `지금 구도: ${compositionName(pick)}` : wish.framing || wish.side ? CHOSEN_PHRASE : PICKING_PHRASE}</Text>
       <Choices label="얼마나 나오게" options={FRAMING_IDS.filter((id) => COMPOSITION_TABLE.framings[id])} names={FRAMING_NAMES} chosen={wish.framing} onChoose={(framing) => onSettings({ wish: { ...wish, framing } })} />
       {COMPOSITION_TABLE.sideShift != null && <Choices label="사람 자리" options={SIDES} names={SIDE_NAMES} chosen={wish.side} onChoose={(side) => onSettings({ wish: { ...wish, side } })} />}
@@ -477,6 +539,20 @@ function Sheet({ visible, onClose, children }: { visible: boolean; onClose: () =
 }
 
 const SIDES: Side[] = ['left', 'center', 'right'];
+/** 옆으로 이만큼(화면 점) 가면 넘기기로 받고, 이만큼 넘게 가서 손을 떼면 구도를 바꾼다. */
+const SWIPE_START = 24, SWIPE_DISTANCE = 56;
+const CARD_THUMB = { width: 84, height: 112 };
+
+/** 테마의 대표 구도 한 장. 사진 대신 제안 포즈 그림을 작은 3:4 틀에 그린다. */
+function CardTile({ name, note, on, shapes, onPress }: { name: string; note: string; on: boolean; shapes: FigureShape[] | null; onPress: () => void }) {
+  return <Pressable accessibilityRole="radio" accessibilityLabel={`${name}, ${note}`} accessibilityState={{ checked: on }} onPress={onPress} style={({ pressed }) => [s.cardTile, pressed && s.pressed]}>
+    <View style={[s.cardThumb, CARD_THUMB, on && { borderColor: YELLOW }]}>
+      {shapes ? <PoseFigure shapes={shapes} width={CARD_THUMB.width - 4} height={CARD_THUMB.height - 4} opacity={0.92} /> : <Icon name="sparkles" fallback="A" size={26} />}
+    </View>
+    <Text style={[s.cardTileName, on && { color: YELLOW }]} numberOfLines={2}>{name}</Text>
+    <Text style={s.cardTileNote} numberOfLines={1}>{note}</Text>
+  </Pressable>;
+}
 
 /** 한 줄 고르기. 맨 앞의 "자동"은 앱이 고르게 둔다. */
 function Choices<T extends string>({ label, options, names, chosen, onChoose }: { label: string; options: readonly T[]; names: Record<T, string>; chosen: T | null; onChoose: (id: T | null) => void }) {
@@ -522,6 +598,14 @@ const s = StyleSheet.create({
   modeOn: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#1E2424', borderWidth: 1, borderColor: '#5A5F5F' }, modeText: { color: YELLOW, fontWeight: '500', letterSpacing: 0.4 },
   sheet: { marginHorizontal: 6, marginBottom: 6, borderRadius: 38, backgroundColor: '#1C1C1E', paddingHorizontal: 22, paddingTop: 10 }, handle: { width: 38, height: 5, borderRadius: 3, backgroundColor: '#8E8E93', alignSelf: 'center', marginBottom: 22 },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 24 }, tile: { width: '33.333%', alignItems: 'center', gap: 9 }, tileCircle: { width: 66, height: 66, borderRadius: 33, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0000008C' }, tileText: { color: '#FFF', fontSize: 13 },
+  cardBar: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  cardArrow: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: '#00000099' },
+  cardLabel: { minWidth: 150, maxWidth: '68%', paddingHorizontal: 14, paddingTop: 6, paddingBottom: 5, borderRadius: 17, alignItems: 'center', backgroundColor: '#00000099' },
+  cardLabelText: { color: '#FFF', fontSize: 14, fontWeight: '600' }, cardDots: { flexDirection: 'row', gap: 4, marginTop: 4 },
+  cardDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: '#FFFFFF55' }, cardDotOn: { backgroundColor: '#FFD60A' },
+  cardStrip: { gap: 10, paddingHorizontal: 4, paddingBottom: 14 }, cardTile: { width: 92, alignItems: 'center' },
+  cardThumb: { borderRadius: 12, borderWidth: 2, borderColor: 'transparent', backgroundColor: '#3A3A3C', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  cardTileName: { color: '#FFF', fontSize: 12, fontWeight: '600', textAlign: 'center', marginTop: 6 }, cardTileNote: { color: '#FFFFFF99', fontSize: 11, textAlign: 'center', marginTop: 2 },
   center: { alignItems: 'center', justifyContent: 'center' }, wishTitle: { color: '#FFF', fontSize: 20, fontWeight: '700', textAlign: 'center', marginBottom: 20 },
   choices: { marginBottom: 18 }, choicesLabel: { color: '#AEAEB2', fontSize: 14, marginBottom: 9 }, choicesRow: { flexDirection: 'row', gap: 8 },
   choice: { flex: 1, minHeight: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0000008C' }, choiceOn: { backgroundColor: YELLOW }, choiceText: { color: '#FFF', fontSize: 15, fontWeight: '500' }, choiceTextOn: { color: '#1C1C1E', fontWeight: '700' },
