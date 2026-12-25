@@ -292,8 +292,9 @@ export const SELFIE_PHRASES: Record<SelfieInstruction, string> = {
   'phone-farther': '폰을 조금 멀리',
   'face-left': '얼굴을 화면 왼쪽으로 조금',
   'face-right': '얼굴을 화면 오른쪽으로 조금',
-  'face-up': '얼굴을 화면 위쪽으로 조금',
-  'face-down': '얼굴을 화면 아래쪽으로 조금',
+  // 위아래는 자리가 아니라 동작으로 말한다. 폰 윗부분을 내 쪽으로 숙이면 카메라가 아래를 보아 얼굴이 화면 위로 올라간다(폰 높이는 그대로).
+  'face-up': '폰 윗부분을 내 쪽으로 살짝',
+  'face-down': '폰 윗부분을 뒤로 살짝 젖혀요',
   'tilt-phone-more': '폰을 옆으로 더 기울여요',
   'tilt-phone-less': '폰을 조금 더 세워요',
   'tilt-head-more': '고개를 살짝 기울여요',

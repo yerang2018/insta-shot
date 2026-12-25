@@ -303,3 +303,12 @@ test('셀카 문장은 한 줄에 들어가게 짧고, 차이가 크면 센 문�
   assert.equal(selfiePhrase('face-left', 'large'), SELFIE_PHRASES['face-left']);
   assert.equal(selfieBasis({ kind: 'eye', count: 19 }), '눈높이보다 살짝 위 · 셀카 19장 기준');
 });
+
+test('얼굴을 위아래로 옮기는 문장은 자리가 아니라 폰으로 할 동작을 말한다', () => {
+  // 예랑님(2026-12-26): "얼굴을 화면 위쪽으로 조금"이 무슨 말인지 모르겠다. 무엇을 하라는 말이 있어야 한다.
+  for (const instruction of ['face-up', 'face-down'] as const) {
+    assert.ok(selfiePhrase(instruction).startsWith('폰 윗부분을'), selfiePhrase(instruction));
+    assert.ok(!selfiePhrase(instruction).includes('화면'), selfiePhrase(instruction));
+  }
+  assert.notEqual(selfiePhrase('face-up'), selfiePhrase('face-down'));
+});
