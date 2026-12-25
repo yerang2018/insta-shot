@@ -19,6 +19,12 @@ Checked
 - Self-check with the exact OK line: 33 of 34 standard selfies are OK against the table as built (one sits a hair past the roll line and scores 94). Leave-one-out: 26 of 34, and 5 of the 8 misses score 94. In the largest spot 17 of 20 are OK and 3 score 94. The "29 of 34" in the entry below included photos that rounding lifted to 95.
 - Browser stand-in camera: setup five steps to OK with the new rules; a far eye-level face is guided closer and reaches OK in the standard spot; the numbers line shows the ranges.
 
+Installed: 05:18, yerang/work 759717f on the iPhone 13 over the existing app (Mac: typecheck clean, 323 tests, Release device build, installed on the first try). The app was not opened, the camera was not used and no photo was taken. Rollback builds e710a24, bb5b258 and f7ae416 are kept on the Mac. This is the build 예랑님 will try first.
+
+Mirror check (Mac, the 43 standard selfies, original read against mirrored read, signs normalised): pitch differs by more than 7 degrees in 3, roll by more than 10 in 4, yaw by more than 12 in 2. The live front frame is a mirror image, so about one face in ten may read an angle past a speaking line that the photo read would not. Watch for this on the phone before tightening anything further.
+
+Work stopped at 05:19 (both the cloud and the Mac session were cut off) and resumed at 08:04, so the summary 예랑님 asked for before 07:00 was sent late. No code changed after 759717f.
+
 Not checked: anything on the iPhone or a real face (same list as the entry below).
 
 ## 2026-12-26 05:02: the standard selfies come first (Claude, cloud for the rules, table and screens; Mac for measuring and the intake tool)
