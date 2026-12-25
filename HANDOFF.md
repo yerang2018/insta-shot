@@ -2,7 +2,7 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
-## 2026-12-26 04:10: selfie guidance on the front camera (Claude, cloud for the rules and screens, Mac for the face reading and the measurements)
+## 2026-12-26 03:15: selfie guidance on the front camera (Claude, cloud for the rules and screens, Mac for the face reading and the measurements)
 
 예랑님 asked (02:30) for live selfie feedback on the front camera, learned from good selfies. They then said (02:36) that users must not pick a selfie type: the app judges it from how the phone is held and leads to a better position if the learned photos say so. For "the angle that suits your face" they chose plan B first (02:45): compare the visible face proportions with the good selfies, no setup step; plan A (try several angles and pick) only if B disappoints. Decisions are in DESIGN.md 12-3.
 
@@ -19,11 +19,13 @@ Checked:
 
 Not checked (nothing ran on an iPhone, no real face):
 - Whether the front camera delivers frames to the reader on the iPhone 13 at all, and whether the camera still starts with the frame output attached on the front side.
-- Whether front frames really arrive mirrored like the preview. 04:50 fix: the first version flipped front frames when the `mirrored` flag was false, but that flag is VisionCamera's `isMirrored` ("still needs flipping"), which is always false with physical buffer rotation because the buffer is already mirrored. So every front frame was flipped a second time and left/right would have been opposite to the preview. Now the screen flips only when the flag is true. To confirm on the phone: raise the right hand and see that the target frame follows the face on the same side.
+- Whether front frames really arrive mirrored like the preview. 03:23 fix: the first version flipped front frames when the `mirrored` flag was false, but that flag is VisionCamera's `isMirrored` ("still needs flipping"), which is always false with physical buffer rotation because the buffer is already mirrored. So every front frame was flipped a second time and left/right would have been opposite to the preview. Now the screen flips only when the flag is true. To confirm on the phone: raise the right hand and see that the target frame follows the face on the same side.
 - The front field of view (0.78 for the half long side is an estimate), the eye line (40% from the top of the face box) and therefore the phone-height number.
 - How much `lower` moves on a live face with talking, smiling or props. On photos it moved 0.015 (max 0.07) under mirroring.
 - The phone-height ranges per kind are read from captions, not measured.
-- 04:40 (Mac): 00c3fe5 checked (typecheck clean, 297 tests pass, simulator Release builds, the start page shows the selfie block intact), built for the device and installed on the iPhone 13; it opened. No photo taken. 9fc7e92 is kept in `~/Developer/insta-shot-prebuilt-9fc7e92` for rollback. Mirroring: `mirrored` is VisionCamera's relative `Frame.isMirrored` ("still needs flipping to match the output"), always false with `enablePhysicalBufferRotation` and mirror mode 'auto'; CaptureScreen flips when it is false, which likely flips front frames twice (see the Mac note).
+- Times in this entry were first written about an hour and a half ahead of the real clock (04:10, 04:40, 04:50, 04:55). They are corrected here from the commit times (KST).
+- 03:20 (Mac): 00c3fe5 checked (typecheck clean, 297 tests pass, simulator Release builds, the start page shows the selfie block intact), built for the device and installed on the iPhone 13; it opened. No photo taken. 9fc7e92 is kept in `~/Developer/insta-shot-prebuilt-9fc7e92` for rollback. Mirroring: `mirrored` is VisionCamera's relative `Frame.isMirrored` ("still needs flipping to match the output"), always false with `enablePhysicalBufferRotation` and mirror mode 'auto'; CaptureScreen flips when it is false, which likely flips front frames twice (see the Mac note).
+- 03:28 (Mac): f7ae416 (the mirroring fix) built for the device and installed on the iPhone 13 over 00c3fe5; not opened because the phone was locked. No photo taken. Kept: `~/Developer/insta-shot-prebuilt-f7ae416`; 9fc7e92 stays the rollback build.
 
 ## 2026-12-26 01:30: theme mode (Claude, cloud for the screens, Mac for the table and rules)
 
