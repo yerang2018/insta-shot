@@ -45,12 +45,18 @@ export type Observation = {
  *   2026-12-26 셀카 7장은 턱을 당긴 사진도 든 사진도 +11~+26이었다. 쓸 때는 절대값보다 사진끼리의 차이로 쓴다.
  * - quality: Vision 얼굴 품질(0~1). 흐리거나 가려지거나 옆을 보면 낮다. 7장은 0.38~0.51.
  * - light: 얼굴 틀 안의 평균 밝기와 장면 전체의 평균 밝기(0~1). 사람 틀이 화면 전체가 되는 셀카에서도 잴 수 있다.
+ * - shape: 보이는 얼굴 비율(윤곽 점). 두 눈이 수평이 되게 세우고 장면 가로세로 비를 반영해 잰다. 윤곽을 못 찾으면 없다.
+ *   lower = (입 가운데~턱 끝) ÷ (두 눈 가운데~입 가운데). 위에서 찍거나 턱을 당기면 작아진다. 18장 0.27~0.75.
+ *   side = ln((코~왼쪽 윤곽) ÷ (코~오른쪽 윤곽)). 정면 0, yaw와 같은 부호, ±2.5에서 자름.
+ *   wide = 윤곽의 가장 넓은 폭 ÷ (두 눈 가운데~턱 끝). 18장 1.12~1.52.
+ *   좌우로 뒤집어 다시 재면 lower는 보통 0.015(최대 0.07), wide는 0.03(최대 0.11) 흔들린다. 각도(roll·yaw)보다 훨씬 안정적이다.
  * 같은 사진을 좌우로 뒤집어 재면 roll과 yaw는 부호만 바뀌어야 하지만 실제로는 10~15도쯤 흔들린다. 5도 단위의 판정에는 쓰지 않는다.
  */
-export type ObservedFace = { box: NormalizedBox; roll: number; yaw: number; pitch: number; quality?: number; light?: { face: number; frame: number } };
+export type ObservedFace = { box: NormalizedBox; roll: number; yaw: number; pitch: number; quality?: number; light?: { face: number; frame: number };
+  shape?: { lower: number; side: number; wide: number } };
 
 /**
- * 좌우로 뒤집은 관측값. x는 1-x로, 왼쪽·오른쪽 관절은 서로 바꾸고, roll과 yaw는 부호를 바꾼다. pitch와 밝기는 그대로.
+ * 좌우로 뒤집은 관측값. x는 1-x로, 왼쪽·오른쪽 관절은 서로 바꾸고, roll·yaw·shape.side는 부호를 바꾼다. pitch, 밝기, lower, wide는 그대로.
  * 폰 기울기 rollDegrees도 화면 기준이라 부호를 바꾼다. mirrored 표시는 뒤집는다.
  */
 export function mirrorObservation(observation: Observation): Observation {
@@ -62,7 +68,10 @@ export function mirrorObservation(observation: Observation): Observation {
     landmarks[other] = { ...point, x: 1 - point.x };
   }
   const mirrored: Observation = { ...observation, person: observation.person && flipBox(observation.person), landmarks, mirrored: !observation.mirrored };
-  if (observation.face) mirrored.face = { ...observation.face, box: flipBox(observation.face.box), roll: -observation.face.roll, yaw: -observation.face.yaw };
+  if (observation.face) {
+    mirrored.face = { ...observation.face, box: flipBox(observation.face.box), roll: -observation.face.roll, yaw: -observation.face.yaw };
+    if (observation.face.shape) mirrored.face.shape = { ...observation.face.shape, side: -observation.face.shape.side };
+  }
   if (observation.content) mirrored.content = flipBox(observation.content);
   if (observation.rollDegrees != null) mirrored.rollDegrees = -observation.rollDegrees;
   return mirrored;
