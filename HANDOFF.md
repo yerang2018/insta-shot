@@ -19,6 +19,8 @@ Checked:
 - Browser walk-through with a stand-in camera and tilt sensor: start page, both themes, automatic pick, arrows, swipe left and right, a tap does not change the card, card sheet, figure toggle, shutter, review. The old recommendation mode still reaches green.
 - Simulator Release build with the screens (Mac, iPhone 17 simulator, no camera there): start page theme row, the card bar above the shutter, the card sheet and its sideways scroll, the six-dot panel with "제안 포즈", and the figures all draw without overlap or blotches. Two things seen there: the grid showed through the card bar (made darker afterwards, not looked at again), and the seated card's figure is mostly a torso with a short leg because that photo's lower legs were not read.
 
+- 2026-12-26 02:04 KST: the 9fc7e92 Release build was installed on the iPhone 13 (copy in ~/Developer/insta-shot-prebuilt-9fc7e92; 3540159 kept for rollback). It was not opened: the phone was locked, so the launch was refused and the 30-second check did not run.
+
 Not checked: nothing ran on the iPhone or with a real person. The swipe was tried with a mouse only; whether it fights with tap-to-focus or pinch on a touch screen is unknown. The figure is drawn with plain views and its look on iOS has not been seen.
 
 ## 2026-12-25 04:05: 3540159 installed on the iPhone 13 (Claude, on the Mac)
