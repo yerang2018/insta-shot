@@ -17,7 +17,7 @@ Checked:
 - Typecheck and 262 tests.
 - Simulated photographer (2D, 12 runs per photo, all 36 readable photos as the subject): automatic pick reaches green in 428 of 432 runs for street and 427 of 432 for stairs, median 6.5 s. With each card fixed and that theme's own photos as the subject: 95 to 100%. Greens that end off target (about 6%) are seated people read as standing and one photo with no joints, the same weak spots as the recommendation mode.
 - Browser walk-through with a stand-in camera and tilt sensor: start page, both themes, automatic pick, arrows, swipe left and right, a tap does not change the card, card sheet, figure toggle, shutter, review. The old recommendation mode still reaches green.
-- Simulator Release build of the Mac branch succeeded before the screens were added.
+- Simulator Release build with the screens (Mac, iPhone 17 simulator, no camera there): start page theme row, the card bar above the shutter, the card sheet and its sideways scroll, the six-dot panel with "제안 포즈", and the figures all draw without overlap or blotches. Two things seen there: the grid showed through the card bar (made darker afterwards, not looked at again), and the seated card's figure is mostly a torso with a short leg because that photo's lower legs were not read.
 
 Not checked: nothing ran on the iPhone or with a real person. The swipe was tried with a mouse only; whether it fights with tap-to-focus or pinch on a touch screen is unknown. The figure is drawn with plain views and its look on iOS has not been seen.
 
