@@ -1,4 +1,5 @@
 import type { CompositionPick, FramingId, Side } from './compositions.ts';
+import type { ThemeCard } from './themes.ts';
 import type { ReferenceLens } from './lens.ts';
 import type { CropKind } from './recipe.ts';
 import { poseStrength, type InstructionId, type Strength } from './guidance.ts';
@@ -63,6 +64,38 @@ export const CHOSEN_PHRASE = '고른 구도로 안내할게요';
 /** 추천의 기준을 솔직하게 적는다. AI가 아름다움을 판단하는 것처럼 말하지 않는다. */
 export const recommendBasis = (photos: number) => `인플루언서 사진 ${photos}장을 재서 정한 기준이에요`;
 export const compositionName = (pick: CompositionPick) => `${FRAMING_NAMES[pick.framing]} · ${SIDE_NAMES[pick.side]}`;
+
+/** 테마 이름. 표(theme-table.ts)에는 영문 이름표만 있고, 화면에 쓰는 이름은 여기에 둔다. */
+export const THEME_NAMES: Record<string, string> = { street: '길거리·야외', stairs: '계단·옛 건물', cafe: '카페' };
+export const themeName = (id: string) => THEME_NAMES[id] ?? id;
+/** 테마도 기준을 솔직하게 적는다. 몇 장을 재서 만들었는지까지만 말한다. */
+export const themeBasis = (id: string, photos: number) => `${themeName(id)} 사진 ${photos}장을 재서 만든 구도예요`;
+/** 앱이 지금 장면을 보고 고르게 둘 때의 이름. */
+export const AUTO_CARD_NAME = '자동';
+/** 대표 구도를 아직 못 골랐을 때 구도 이름 자리에 쓰는 말. */
+export const CARD_PICKING_NAME = '구도 고르는 중';
+export const FIGURE_NOTE = '옅은 사람 그림은 제안 포즈예요. 따라 하지 않아도 초록불이 켜져요.';
+const SIZE_WORDS = ['멀리서', '가까이서'];
+
+/**
+ * 테마 안 대표 구도들의 이름. "전신 · 가운데"처럼 부르고, 같은 이름이 둘이면 사람이 작게 나오는 쪽을 "멀리서", 크게 나오는 쪽을 "가까이서"라고 덧붙인다.
+ * 셋 넘게 겹치면 작은 것부터 번호를 붙인다.
+ */
+export function cardNames(cards: readonly ThemeCard[]): Record<string, string> {
+  const names: Record<string, string> = {};
+  const groups = new Map<string, ThemeCard[]>();
+  for (const card of cards) {
+    const base = `${FRAMING_NAMES[card.framing]} · ${SIDE_NAMES[card.side]}`;
+    groups.set(base, [...(groups.get(base) ?? []), card]);
+  }
+  for (const [base, same] of groups) {
+    const bySize = [...same].sort((a, b) => a.torso[1] - b.torso[1]);
+    bySize.forEach((card, index) => {
+      names[card.id] = same.length === 1 ? base : same.length === 2 ? `${base} · ${SIZE_WORDS[index]}` : `${base} ${index + 1}`;
+    });
+  }
+  return names;
+}
 
 /** 레퍼런스와 잘린 곳이 다를 때, 그냥 "뒤로" 대신 어디까지 나와야 하는지 말한다. 띄어쓰기를 빼고 16자 이하. */
 export const CROP_GOAL_PHRASES: Record<'wider' | 'tighter', Partial<Record<CropKind, string>>> = {

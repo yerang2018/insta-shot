@@ -62,7 +62,7 @@ test('removing down to one reference keeps camera available, removing last retur
 
 test('rejects malformed photos and can reset the full session', () => {
   assert.equal(mergeReferences([], [{ ...photo('bad'), width: 0 }]).length, 0);
-  const state = { mode: 'reference' as const, stage: 'review' as const, references: [photo('a'), photo('b')], scene: photo('scene') };
+  const state = { mode: 'reference' as const, themeId: null, stage: 'review' as const, references: [photo('a'), photo('b')], scene: photo('scene') };
   assert.deepEqual(sessionReducer(state, { type: 'reset' }), initialSession);
 });
 
@@ -102,4 +102,16 @@ test('opening the camera with references leaves recommend mode, and references a
   state = sessionReducer(sessionReducer(state, { type: 'back' }), { type: 'open-camera' });
   assert.deepEqual([state.stage, state.mode], ['camera', 'reference']);
   assert.equal(sessionReducer(state, { type: 'back' }).stage, 'check');
+});
+
+test('a theme opens the camera right away, and leaving it for another mode forgets the theme', () => {
+  let state = sessionReducer({ ...initialSession, references: [photo('a')] }, { type: 'open-theme', themeId: 'street' });
+  assert.deepEqual([state.stage, state.mode, state.themeId], ['camera', 'recommend', 'street']);
+  state = sessionReducer(state, { type: 'captured', photo: { ...photo('scene'), composition: { framing: 'full', side: 'center', torso: 0.2, noseY: 0.36, centerX: 0.5, themeId: 'street', cardId: 'street-1' } } });
+  assert.equal(state.scene?.composition?.cardId, 'street-1');
+  state = sessionReducer(state, { type: 'back' });
+  assert.deepEqual([state.stage, state.themeId], ['references', 'street']);
+  assert.equal(sessionReducer(state, { type: 'open-recommend' }).themeId, null);
+  assert.equal(sessionReducer(state, { type: 'open-camera' }).themeId, null);
+  assert.equal(sessionReducer(state, { type: 'open-theme', themeId: 'cafe' }).themeId, 'cafe');
 });
