@@ -48,6 +48,7 @@ final class HybridPoseDetector: HybridPoseDetectorSpec {
       var reading = try PoseReader.read(handler: handler, frameAspect: aspect, segmentation: .balanced, previous: previous)
       if let person = reading.person, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
         reading.blur = PoseReader.blur(of: buffer, orientation: orientation, person: person)
+        reading.light = PoseReader.light(of: buffer, orientation: orientation, person: person)
       }
       return reading
     }
