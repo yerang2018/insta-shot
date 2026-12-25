@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { OBSERVATION_VALUES_LENGTH, observationFromValues } from './observation-values.ts';
+import { OBSERVATION_VALUES_LENGTH as FULL_LENGTH, observationFromValues } from './observation-values.ts';
+
+// 아래 시험들은 밝기 두 칸이 붙기 전의 줄이다. 그런 줄도 그대로 읽혀야 한다.
+const OBSERVATION_VALUES_LENGTH = FULL_LENGTH - 2;
 
 function sample(overrides: Record<number, number> = {}): number[] {
   const values = new Array<number>(OBSERVATION_VALUES_LENGTH).fill(0);
@@ -45,4 +48,12 @@ test('건너뛴 장면(빈 줄)이나 깨진 줄은 null이다', () => {
   assert.equal(observationFromValues(sample().slice(1)), null);
   assert.equal(observationFromValues(sample({ 2: Number.NaN })), null);
   assert.equal(observationFromValues(sample({ 0: 0 })), null);
+});
+
+test('끝의 밝기 두 칸을 읽는다. 못 쟀으면(-1) 넣지 않는다', () => {
+  const full = (person: number, back: number) => [...sample(), person, back];
+  assert.equal(full(0.4, 0.7).length, FULL_LENGTH);
+  assert.deepEqual(observationFromValues(full(0.4, 0.7))?.light, { person: 0.4, back: 0.7 });
+  assert.equal(observationFromValues(full(-1, -1))?.light, undefined);
+  assert.equal(observationFromValues([...sample(), 0.4]), null);
 });

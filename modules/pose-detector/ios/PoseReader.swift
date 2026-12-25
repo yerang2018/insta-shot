@@ -40,15 +40,18 @@ enum PoseReader {
     var blur: Double? = nil
     /// 사진에서 실제로 읽은 부분(0~1). 화면 캡처의 위아래 검은 띠처럼 한 가지 색으로 채운 띠를 뺀 곳이다. 좌표는 모두 이 안을 기준으로 한다.
     var content = CGRect(x: 0, y: 0, width: 1, height: 1)
+    /// 사람 틀 안과 밖의 평균 밝기(0~1). 역광인지 보려고 잰다. 잴 수 없으면 nil.
+    var light: (person: Double, back: Double)? = nil
     /// 주인공을 이어서 봤지만, 주인공보다 두 배 넘게 큰 다른 사람이 함께 보였다. 앱으로 넘기지 않고 SubjectTracker만 쓴다.
     var challenged = false
 
-    /// 앱으로 넘기는 숫자 줄: [가로÷세로, 사람 있음(0/1), x, y, 너비, 높이, 관절 13개 x (x, y, 자신감), 흐림(못 쟀으면 -1), 읽은 부분 x, y, 너비, 높이]
+    /// 앱으로 넘기는 숫자 줄: [가로÷세로, 사람 있음(0/1), x, y, 너비, 높이, 관절 13개 x (x, y, 자신감), 흐림(못 쟀으면 -1), 읽은 부분 x, y, 너비, 높이, 사람 밝기, 배경 밝기(못 쟀으면 -1)]
     var values: [Double] {
       let box = person ?? .zero
       let head = [frameAspect, person == nil ? 0 : 1, box.minX, box.minY, box.width, box.height].map { Double($0) }
       return head + landmarks.flatMap { [$0?.x ?? 0, $0?.y ?? 0, $0?.confidence ?? 0] } + [blur ?? -1]
         + [content.minX, content.minY, content.width, content.height].map { Double($0) }
+        + [light?.person ?? -1, light?.back ?? -1]
     }
   }
 
@@ -80,7 +83,7 @@ enum PoseReader {
     let aspect = Double(photo.width) / Double(photo.height)
     let handler = VNImageRequestHandler(cgImage: photo, orientation: .up, options: [:])
     var reading = try read(handler: handler, frameAspect: aspect, segmentation: .accurate, previous: previous)
-    if let person = reading.person { reading.blur = blur(of: photo, person: person) }
+    if let person = reading.person { reading.blur = blur(of: photo, person: person); reading.light = light(of: photo, person: person) }
     if photo !== image { reading.content = content }
     return reading
   }
@@ -248,6 +251,66 @@ enum PoseReader {
 
   /// 흐림을 재는 그림의 긴 변(칸 수). 사진이든 카메라 장면이든 비슷한 크기로 줄여서 재야 같은 합격선을 쓸 수 있다.
   private static let blurLongSide = 640.0
+
+  // MARK: - 밝기
+
+  /// 카메라 장면에서 사람 틀 안과 밖의 평균 밝기(0~1). `person`은 회전을 적용한 뒤의 좌표다.
+  static func light(of buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation, person: CGRect) -> (person: Double, back: Double)? {
+    let format = CVPixelBufferGetPixelFormatType(buffer)
+    let video = format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+    guard video || format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange else { return nil }
+    CVPixelBufferLockBaseAddress(buffer, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+    guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0), let box = unrotate(person, orientation) else { return nil }
+    guard let raw = meanLight(pixels: base.assumingMemoryBound(to: UInt8.self), width: CVPixelBufferGetWidthOfPlane(buffer, 0),
+                              height: CVPixelBufferGetHeightOfPlane(buffer, 0), stride: CVPixelBufferGetBytesPerRowOfPlane(buffer, 0), box: box) else { return nil }
+    // 비디오 범위는 밝기를 16~235로 적는다.
+    let fix = { (v: Double) in video ? min(1, max(0, (v * 255 - 16) / 219)) : v }
+    return (fix(raw.person), fix(raw.back))
+  }
+
+  private static func light(of image: CGImage, person: CGRect) -> (person: Double, back: Double)? {
+    let width = 96, height = max(1, Int(Double(image.height) / Double(image.width) * 96))
+    var pixels = [UInt8](repeating: 0, count: width * height)
+    return pixels.withUnsafeMutableBufferPointer { buffer -> (person: Double, back: Double)? in
+      guard let base = buffer.baseAddress,
+            let context = CGContext(data: base, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+      context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+      return meanLight(pixels: base, width: width, height: height, stride: width, box: person)
+    }
+  }
+
+  /// 틀 안과 밖의 평균 밝기. 몇 칸씩 건너뛰며 잰다. 틀 밖이 거의 없으면(화면을 꽉 채운 사람) 밖은 잴 수 없다.
+  private static func meanLight(pixels: UnsafePointer<UInt8>, width: Int, height: Int, stride: Int, box: CGRect) -> (person: Double, back: Double)? {
+    let step = max(1, max(width, height) / 96)
+    var inside = 0, insideCount = 0, outside = 0, outsideCount = 0
+    var y = 0
+    while y < height {
+      var x = 0
+      let fy = (Double(y) + 0.5) / Double(height)
+      while x < width {
+        let value = Int(pixels[y * stride + x])
+        if box.contains(CGPoint(x: (Double(x) + 0.5) / Double(width), y: fy)) { inside += value; insideCount += 1 } else { outside += value; outsideCount += 1 }
+        x += step
+      }
+      y += step
+    }
+    let total = insideCount + outsideCount
+    guard insideCount > total / 50, outsideCount > total / 20 else { return nil }
+    return (Double(inside) / Double(insideCount) / 255, Double(outside) / Double(outsideCount) / 255)
+  }
+
+  /// 회전을 적용한 뒤의 틀을 카메라 그림(돌리기 전) 좌표로 되돌린다.
+  private static func unrotate(_ person: CGRect, _ orientation: CGImagePropertyOrientation) -> CGRect? {
+    switch orientation {
+    case .up: return person
+    case .down: return CGRect(x: 1 - person.maxX, y: 1 - person.maxY, width: person.width, height: person.height)
+    case .right: return CGRect(x: person.minY, y: 1 - person.maxX, width: person.height, height: person.width)
+    case .left: return CGRect(x: 1 - person.maxY, y: person.minX, width: person.height, height: person.width)
+    default: return nil
+    }
+  }
 
   /// 카메라 장면에서 사람 자리의 흐림. `person`은 회전을 적용한 뒤의 좌표다.
   static func blur(of buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation, person: CGRect) -> Double? {
