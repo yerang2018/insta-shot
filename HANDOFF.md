@@ -2,6 +2,31 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-26 05:05: the standard selfies come first (Claude, cloud for the rules, table and screens; Mac for measuring and the intake tool)
+
+Why: before going to sleep (04:33) 예랑님 said the standard selfies are the ones they judged prettiest, so learning their eye, nose and mouth proportions and angles as accurately as possible, and making users come out as close to those photos as possible, is the top priority. They sent 14 more standard selfies at 04:27 (43 in all) and asked for a list at 07:00 of what they still need to give and confirm. DESIGN.md 12-3 item 8 has the design.
+
+What changed
+- Measuring (Mac): `scripts/intake-selfies/` reads a folder of selfies into reading lines. Each standard selfie was read four times (as is, mirrored, and at the two sizes the app sees) and the mean is used. Spread over the four reads: roll and yaw 2 to 4 degrees, face pitch 1.5 degrees (about 4 per face when mirrored), the four ratios 0.002 to 0.02.
+- `learn-selfies.ts` and `selfie-table.ts`: where a spot has 3 or more standard selfies, every range of that spot (size, place, roll, yaw, chin ratio, look, face pitch) comes from those photos only and covers their middle 80%. Other photos only fill spots that lack standard selfies (middle half, as before). Photos whose size and place can't be trusted (face fills or is cut by the frame, landscape) still give angles and ratios. The table has 76 photos, 41 of them standard (2 mirror selfies left out), in 8 spots; the largest spot (slightly above eye level, close) rests on 23 standard selfies.
+- `selfie-look.ts`: Apple Vision's face pitch (positive when the camera sees the face from above) is the fifth part of the look value. Over 57 usable selfies it correlates 0.73 to 0.81 with the four ratios. A pitch of exactly 0 means "not measured" (the Swift reader maps a missing pitch to 0). `PROFILE_VERSION = 2`: profiles made with the four-part look are dropped and the setup runs again.
+- `selfie.ts`: without a face profile the live face pitch is compared with the spot's pitch range (phone up or down when there is room, otherwise chin), and the chin ratio is used only when pitch is missing. Speaking lines are tighter: roll 10 (was 18), yaw 12 (was 22), look 0.45 (was 0.6), pitch 7. Spot choice weighs angles like the rest and keeps the spot being guided while the hold still looks like its photos.
+- Score: set by the single worst value. 100 at the centre of the spot's photos, 95 where guidance starts, 90 at twice that. Light counts half.
+- Give-up rule: the old timer added up every angle and light sentence and never reset, so after 8 seconds of such guidance the session stopped checking angles for good; in the browser a head turned 45 degrees then showed "OK 100%". Now only the light sentence is given up (after 8 continuous seconds). Face angles are guided until they are inside the range.
+- `scripts/check-selfies.ts`: leave-one-out check. Each standard selfie is removed, the table is rebuilt, and the photo is scored as if it were the live frame (phone height ignored, since a photo doesn't have it).
+- Screens: the spot label says "기준 셀카 23장" when the spot rests on standard selfies, the sheet says "기준 셀카 41장을 포함해 잘 찍은 셀카 76장", and the numbers line shows the face pitch with its range.
+- Kinds: two standard selfies labelled eye-level whose face pitch is under +3 degrees were moved to "from below" (they look like the from-below photos). Kinds are still set by looking at the photo.
+
+Checked
+- Cloud: `npx tsc --noEmit` clean, `npm test` 322 pass, intake tests 4 pass (run directly; they are not in `npm test`).
+- Leave-one-out on the readings: 29 of the 34 standard selfies that have a trusted size and place score 95 or more (median 97, lowest 88). In the largest spot all 20 scored do. The five misses are all in spots with 1 to 4 standard selfies (from below, from above, turned profile). Of the other good selfies 11 of 35 score OK, which is expected now that the ranges follow the standard selfies.
+- Browser stand-in camera (drawn face, made-up numbers): setup five steps, profile version 2 saved, guidance to OK, chin step, numbers line, sheet text, redo, "나중에", "여기까지만"; and without a profile: face seen from below or too far above, head tilted 25 degrees, head turned 45 degrees (each guided back to OK), far, phone tilted 40 degrees, from below, from above (each picked its own spot).
+- Mac: the live front-camera path gives the same pitch sign and value as the photo reader within about 1 degree (code path and a Mac harness on a sample buffer, not on the phone).
+
+Not checked (needs the iPhone and a real face)
+- Everything live: whether pitch, roll and yaw read the same on a moving face, how much they shake, whether holding the phone above the face really reads +10 to +20 degrees, and whether the tighter lines feel like nagging. If roll reads near 90 on the phone, the buffer orientation is the first suspect. With the give-up rule gone, a biased live angle would show as one sentence that never goes away: fix the value, not the rule.
+- The OK line at 95, the setup step sizes, the field of view and eye-line constants, mirroring. Kinds and usual phone heights are still estimates.
+
 ## 2026-12-26 04:25: face setup, a look standard and a 95% OK score for selfies (Claude, cloud for the rules and screens; Mac for the live face ratios and measuring the new photos)
 
 Why: 예랑님 tried the first selfie version on the phone (03:44) and said it was not much help ("하란 대로 해도 이상하고, 틀리지 않는데 뻔하다"). They proposed a clear standard learned from good selfies with an OK sign at 95% or more, and decided (03:55) that users first show their face (left, right, up, down) and then get guidance. DESIGN.md 12-3 item 7 has the design.
