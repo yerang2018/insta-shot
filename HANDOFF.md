@@ -2,6 +2,12 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-26 03:37: selfie up/down sentences say what to do (Claude, cloud)
+
+예랑님 asked (03:34) what "얼굴을 화면 위쪽으로 조금" means; it names where the face should appear, not what to do. The two vertical place sentences now name the action: face-up "폰 윗부분을 내 쪽으로 살짝", face-down "폰 윗부분을 뒤로 살짝 젖혀요". Tilting keeps the phone height, so it does not fight the raise/lower-phone sentences. Left/right stay as they were (the preview is a mirror, so moving sideways is direct). 예랑님 was shown the full list of live sentences and may ask for more changes.
+
+Checked: typecheck and tests on the cloud. Not checked: on the iPhone (the installed build is still f7ae416 with the old sentences), and that tilting the top of the phone toward the face really moves the face up on the front preview.
+
 ## 2026-12-26 03:15: selfie guidance on the front camera (Claude, cloud for the rules and screens, Mac for the face reading and the measurements)
 
 예랑님 asked (02:30) for live selfie feedback on the front camera, learned from good selfies. They then said (02:36) that users must not pick a selfie type: the app judges it from how the phone is held and leads to a better position if the learned photos say so. For "the angle that suits your face" they chose plan B first (02:45): compare the visible face proportions with the good selfies, no setup step; plan A (try several angles and pick) only if B disappoints. Decisions are in DESIGN.md 12-3.
