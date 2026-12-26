@@ -118,6 +118,8 @@ const PHONE_COLUMNS = 3;
 const SOFT_TOLERANCE = 52, SOFT_SHARE = 0.9;
 /** 칸 안이 바탕색 줄로 이만큼 차 있으면 사진이 아니라 글이 있는 화면이다. */
 const MAX_BLANK = 0.6;
+/** 게시물 하나짜리 캡처도 머리글의 빈 곳이 우연히 칸처럼 보일 수 있다. 그래서 같은 간격으로 두 줄 이상 이어질 때만 바둑판으로 본다. */
+const MIN_PHONE_ROWS = 2;
 
 /** 휴대폰 화면 캡처와 화면 기록에서 온전한 칸을 찾는다. 위아래가 머리글이나 화면 끝에 가린 줄은 뺀다. */
 function phoneTiles(image: Pixels, background: number): Box[] {
@@ -143,9 +145,9 @@ function phoneTiles(image: Pixels, background: number): Box[] {
         const gaps = Array.from({ length: PHONE_COLUMNS - 1 }, (_, c) => Math.round(across * (c + 1)));
         if (gaps.every((middle) => [0, -1, 1, -2, 2, -3, 3].some((step) => between(middle + step, top + 3, bottom - 3)))) rows.push(top);
       }
-      const most = best[0]?.rows.length ?? 1;
+      const most = best[0]?.rows.length ?? MIN_PHONE_ROWS;
       if (rows.length > most) best = [];
-      if (rows.length >= Math.max(1, most)) best.push({ rows, period });
+      if (rows.length >= most) best.push({ rows, period });
     }
   }
   // 한두 픽셀 위아래로 옮겨도 똑같이 맞으므로 그 가운데를 고른다. 가는 줄과 섞인 가장자리는 두 픽셀씩 덜어 낸다.
@@ -168,7 +170,8 @@ export function findTiles(image: Pixels): Box[] {
   const best = most([255, 0, 18].map((background) => search(image, whole, background, 2)));
   // 한 화면의 칸은 높이가 모두 같다. 가장 흔한 높이와 다른 줄은 잘렸거나 다른 것이다.
   const common = best.map((box) => box.height).sort((a, b) => a - b)[best.length >> 1] ?? 0;
-  return best.filter((box) => Math.abs(box.height - common) <= 3);
+  const tiles = best.filter((box) => Math.abs(box.height - common) <= 3);
+  return image.height > image.width && new Set(tiles.map((box) => box.y)).size < MIN_PHONE_ROWS ? [] : tiles;
 }
 
 /** 겹쳐서 캡처한 같은 사진을 알아보는 데 쓰는 작은 흑백 그림의 한 변. */

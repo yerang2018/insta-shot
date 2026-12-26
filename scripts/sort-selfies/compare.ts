@@ -33,12 +33,14 @@ const SHUFFLES = 2000;
 
 /** 사진 한 장에서 견줄 숫자. 자리와 크기는 표를 만들 때와 같은 식(3:4 화면)으로 옮긴다. */
 export function valuesOf(reading: PhotoReading): Sample['values'] {
-  const { box, roll, yaw, pitch, quality, light, shape } = reading.face!;
+  const { box, roll, yaw, pitch, quality, light, shape } = reading.face!, landscape = reading.frameAspect >= 1;
   const measured = measureSelfie({ kind: 'eye', a: reading.frameAspect, face: [box.x, box.y, box.width, box.height], roll, yaw, pitch, quality, light: light ? [light.face, light.frame] : null,
-    lower: shape?.lower, jaw: shape?.jaw, noseL: shape?.noseL, eyeMouth: shape?.eyeMouth });
+    lower: shape?.lower, jaw: shape?.jaw, noseL: shape?.noseL, eyeMouth: shape?.eyeMouth, ...(landscape ? { noPlace: '가로 사진' } : {}) });
   if (!measured) return {};
   const values: Record<string, number | null | undefined> = {
-    pitch: measured.pitch, turn: Math.abs(yaw), tilt: Math.abs(roll), size: measured.faceHeight, height: measured.faceY, side: Math.abs(measured.faceX - 0.5),
+    pitch: measured.pitch, turn: Math.abs(yaw), tilt: Math.abs(roll), 
+    // 가로 사진은 세로 화면으로 옮길 수 없어 크기와 자리는 견주지 않는다.
+    size: landscape ? null : measured.faceHeight, height: landscape ? null : measured.faceY, side: landscape ? null : Math.abs(measured.faceX - 0.5),
     light: measured.light, contrast: light ? light.face - light.frame : null, wide: measured.shape ? shape?.wide : null, lower: measured.shape?.lower, jaw: measured.shape?.jaw, noseL: measured.shape?.noseL, eyeMouth: measured.shape?.eyeMouth,
   };
   return Object.fromEntries(Object.entries(values).filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1])));

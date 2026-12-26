@@ -48,10 +48,9 @@ export function listInbox(root: string): { path: string; group: string }[] {
   });
 }
 
-/** 읽은 값으로 보아 셀카일 수 없는 사진이면 그 이유. 각도는 따지지 않는다(이상한 각도도 "안 괜찮음"의 예가 된다). */
+/** 읽은 값으로 보아 견줄 수 없는 사진이면 그 이유. 각도나 가로 사진은 따지지 않는다(이상한 각도도 "안 괜찮음"의 예가 된다). */
 export function notSelfie(reading: PhotoReading): string | null {
   if (!reading.face) return '얼굴 없음';
-  if (reading.frameAspect >= 1.05) return '가로 사진';
   return reading.face.box.height < MIN_FACE_HEIGHT ? '얼굴이 너무 작음' : null;
 }
 

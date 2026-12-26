@@ -9,14 +9,15 @@ Dated log, newest first: what was done, why, and what was really tested. Older e
 What was added (`scripts/sort-selfies/`, `npm run sort-selfies`; the app itself is unchanged)
 - `grid.ts` finds the photo tiles in a grid capture (phone or desktop, white or dark). On phone screens it looks for rows at the known spacing (three columns across the full width), because the thin lines blur in a scaled recording. Rows cut off by the screen edge or covered by the header are left out. A 16×16 grey thumbnail drops the same photo captured twice.
 - Screen recordings: 예랑님 may record the screen while scrolling a grid by hand instead of taking many captures. The page steps through the video every 0.2 s and cuts tiles only from moments when the screen stands still.
-- `server.ts` serves only on 127.0.0.1, keeps everything in `local-notes/selfie-sort` (ignored by git), reads faces with the app's own PoseReader on the Mac, and hides photos with no face, a very small face or landscape shape. Choices are saved after every photo.
+- `server.ts` serves only on 127.0.0.1, keeps everything in `local-notes/selfie-sort` (ignored by git), reads faces with the app's own PoseReader on the Mac, and hides photos with no face or a very small face (the last screen says how many). Landscape photos are shown, but only their angles are compared. Choices are saved after every photo.
 - `page.html`: arrow keys for good, not good, "not a selfie" and undo; then number keys for the reasons (`reasons.ts`), which may be left empty. Keys are matched by position, so a Korean keyboard layout works.
 - `compare.ts` (`npm run compare-selfies`) prints, for each measured value and each reason, the medians of the two sides, how often the value separates a good photo from a not-good one (overall and only among photos of the same person), and how likely that split is by chance. It needs 8 photos on each side and leaves out photos rejected only for expression or "other". It changes no table; the line is set by hand from the result.
 - DESIGN.md 12-3 item 11.
 
 Checked
-- Cloud: typecheck, 12 new tests, and browser runs with drawn stand-ins: three grid captures with overlap plus one photo gave the expected 25 photos (reasons, note, undo and reload worked), and a 7.4 s recording at 886×1918 with 0.9 s stops gave all 48 photos.
-- Mac: the 43 standard selfies shrunk to 390×520 and read again: a face in all 43; median difference pitch 0.8, roll 0.9, yaw 0.9 degrees (90th percentile 1.9, 2.1, 3.3).
+- Cloud: typecheck, 13 new tests, and browser runs with drawn stand-ins: three grid captures with overlap plus one photo gave the expected 25 photos (reasons, note, undo and reload worked), and a 7.4 s recording at 886×1918 with 0.9 s stops gave all 48 photos.
+- Mac: the 43 standard selfies shrunk to 390×520 and read again: a face in all 43; median difference pitch 0.8, roll 0.9, yaw 0.9 degrees (90th percentile 1.9, 2.1, 3.3). At 295×393, the tile size of an 886 px wide recording: a face in all 43, median pitch 0.9, roll 1.1, yaw 2.5 (90th percentile 3.5, 4.2, 6.2), so captures are better than recordings when head turn matters.
+- Mac, the page with the 43 standard selfies (Node 22.23.4): 40 shown. One feed-post capture was wrongly cut into three tiles; fixed by asking for two rows at the grid spacing on portrait screens. One strong profile (turned about 61 degrees) gets no face from the reader and stays hidden.
 - Not checked: a real Instagram capture or recording (the tile finder was written from the known 3:4 layout, not from a real screen), HEIC originals, and the page on the Mac.
 
 ## 2026-12-26 23:52: the front camera is fixed to mirror mode, and no shot may miss the album (Claude, Mac and cloud)

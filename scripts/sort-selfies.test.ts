@@ -87,6 +87,14 @@ test('사진 한 장짜리 캡처는 바둑판이 아니다', () => {
   assert.deepEqual(findTiles(image), []);
 });
 
+test('게시물 캡처의 머리글 빈 곳이 칸 한 줄처럼 보여도 자르지 않는다', () => {
+  // 2026-12-27 기준 셀카 캡처 하나가 세 조각으로 잘렸다: 칸 간격과 맞는 흰 줄이 우연히 한 번 나왔다.
+  const { image, photo } = screen(1170, 2532, 255);
+  for (let column = 0; column < 3; column++) photo(column * 391, 156, 388, 517, column);
+  photo(0, 760, 1170, 1462, 9);
+  assert.deepEqual(findTiles(image).filter((box) => box.height > 0).length, 0);
+});
+
 test('같은 사진을 두 번 캡처하면 같은 사진으로 본다', () => {
   const one = Array.from({ length: 256 }, (_, i) => (i * 37) % 200), again = one.map((value, i) => value + (i % 3) - 1), other = one.map((value) => (value + 60) % 200);
   assert.equal(samePhoto(one, again), true);

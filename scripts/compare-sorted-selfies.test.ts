@@ -34,4 +34,6 @@ test('읽은 값에서 견줄 숫자를 뽑는다', () => {
   assert.equal(values.turn, 20); assert.equal(values.tilt, 8); assert.equal(values.pitch, 12);
   assert.ok(Math.abs(values.size! - 0.4) < 1e-9 && Math.abs(values.side! - 0.15) < 1e-9 && Math.abs(values.contrast! - 0.2) < 1e-9);
   assert.equal(values.wide, 1.3);
+  const wide = valuesOf({ frameAspect: 1.33, face: { box: { x: 0.4, y: 0.2, width: 0.2, height: 0.5 }, roll: 3, yaw: 4, pitch: 9 } });
+  assert.equal(wide.pitch, 9); assert.equal(wide.size, undefined, '가로 사진은 각도만 견준다');
 });
