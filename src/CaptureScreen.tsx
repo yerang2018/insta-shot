@@ -13,6 +13,7 @@ import { DEFAULT_GUIDANCE_CONFIG, SCALE_BASIS_NAMES } from './domain/guidance';
 import { createGuidanceSession, type GuidanceOutput } from './domain/guidance-session';
 import { MAX_SHOWN_ZOOM, activeLensIndex, lensPresets, nextDragZoom, nextPinchZoom, shownZoomLabel } from './domain/lens';
 import { mirrorObservation } from './domain/observation';
+import { SAVE_DENIED_NOTICE } from './domain/save-queue';
 import { observationFromValues } from './domain/observation-values';
 import { AUTO_CARD_NAME, CARD_PICKING_NAME, cardNames, CHOSEN_PHRASE, compositionName, FIGURE_NOTE, FOLLOWING_PHRASE, FRAMING_NAMES, PHRASES, PICKING_PHRASE, recommendBasis, selfieBasis, selfiePhrase, selfieProfileNote, selfieScoreLabel, selfieScoreSpoken, selfieTableBasis, SETUP_NOTE, SETUP_PHRASES, SETUP_SUMMARIES, setupPhrase, setupProgressLabel, SIDE_NAMES, themeBasis, themeName } from './domain/phrases';
 import type { NormalizedBox } from './domain/pose-comparison';
@@ -580,7 +581,7 @@ export default function CaptureScreen({ recommend, theme, startFront, references
       </View>
     </View>
 
-    {notice ? <Pressable accessibilityRole="alert" onPress={() => setNotice('')} style={[s.notice, { bottom: bottomHeight + 60 }]}><Text style={s.noticeText}>{notice}</Text></Pressable> : null}
+    {notice ? <Pressable accessibilityRole="alert" onPress={() => { if (notice === SAVE_DENIED_NOTICE) void Linking.openSettings(); setNotice(''); }} style={[s.notice, { bottom: bottomHeight + 60 }]}><Text style={s.noticeText}>{notice}</Text></Pressable> : null}
 
     <View style={[s.bottom, { height: bottomHeight }]} pointerEvents="box-none">
       <View style={[s.row, { top: width * 0.127 - unit.shutter / 2, height: unit.shutter, justifyContent: 'center' }]}>
