@@ -2,6 +2,21 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-26 23:52: the front camera is fixed to mirror mode, and no shot may miss the album (Claude, Mac and cloud)
+
+예랑님 tried f788ac3 on the phone and wrote at 23:42: the ring fills on the opposite side (turning the head right must fill the right side), selfies are saved flipped although they should be saved as the mirror preview shows them, and every photo taken must go to the gallery automatically.
+
+What changed
+- One cause for the first two. With VisionCamera `mirrorMode` 'auto' the front-camera frames arrive un-mirrored, yet `Frame.isMirrored` is always false (`HybridCameraFrameOutput.getMediaSampleMetadata`: in auto it just follows the connection). The app trusted the flag, so on the front camera every left/right value (face place, yaw, roll) was the reverse of the screen, in the ring and in the selfie guidance alike. The photo output in auto is un-mirrored too. The earlier note "always false because the buffer is already mirrored" was wrong.
+- Fix (b0bad98, on the Mac): `<Camera mirrorMode={facing === 'front' ? 'on' : 'off'}>`. With 'on' and `enablePhysicalBufferRotation` the frame connection is mirrored physically, `isMirrored` stays false and nothing else needs a flip; the photo is saved mirrored like the preview. The back camera is 'off', the same as before. The sign rules and the ring code are unchanged.
+- Saving: the app already saved every shot right after the shutter (since 12/25). New: a shot that could not be saved waits in a list (`src/domain/save-queue.ts`) and is saved again, in the order taken, with the next shot or when the app comes back to the front with the add-photos permission granted. A photo is dropped after three failed tries (the button on the side-by-side screen can still save it). Saves run one at a time, so a quick second save of the same photo cannot put it in the album twice. The "permission is off" line now says "여기를 눌러 사진 추가를 허용해 주세요" and opens Settings when pressed.
+- DESIGN.md: section 4 item 4 and 12-3 item 10.
+
+Checked
+- Cloud: typecheck, 326 tests (4 new for the waiting list), and the browser stand-in run of the face setup through to OK (the stand-in cannot save to an album or mirror a real camera).
+- Mac: typecheck and 322 tests on b0bad98, Release build 23:45:57 to 23:46:58.
+- Not checked: anything on the phone. The install failed twice because the iPhone 13 showed as unavailable (locked); 예랑님 was asked to unlock it. On a real face: whether the ring now fills on the turned side, whether the selfie guidance left/right is right, whether the saved selfie looks like the preview in Photos, and whether any shot was really missing from the album (asked 예랑님; no failure has been seen by us). No photo was taken (night).
+
 ## 2026-12-26 17:58: the face setup works like the Face ID setup (Claude, cloud)
 
 예랑님 tried 759717f on the phone for a moment ("일단 나쁘진 않아") and wrote at 17:32: the setup wording is unfriendly ("얼굴을 한쪽으로" does not say which way); measure the face the way the iPhone Face ID setup does (front camera on, slowly turn the face so front, sides, up and down are measured; a screen recording of the Face ID setup and a Short on how Face ID works were attached); and nearly every standard selfie is retouched, which has to be taken into account. DESIGN.md 12-3 item 9 was written before the code.

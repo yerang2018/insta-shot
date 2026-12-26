@@ -1,5 +1,5 @@
 import React, { useEffect, useReducer, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
 import * as MediaLibrary from 'expo-media-library/legacy';
@@ -9,6 +9,7 @@ import { COMPOSITION_CONFIG, compositionRecipe } from './domain/compositions';
 import { DEFAULT_GUIDANCE_CONFIG } from './domain/guidance';
 import { focalLengthFrom } from './domain/lens';
 import { cardNames, compositionName, selfieTableBasis, themeName } from './domain/phrases';
+import { afterTry, SAVE_DENIED_NOTICE, SAVE_FAILED_NOTICE, waitFor, type WaitingPhoto } from './domain/save-queue';
 import { SELFIES } from './domain/selfie-table';
 import { initialSession, MAX_REFERENCES, MIN_REFERENCES, sessionReducer } from './domain/session';
 import { cardShapes, framingShapes, type FigureShape } from './domain/theme-figure';
@@ -125,17 +126,44 @@ function FrameApp() {
 
   const saved = scene != null && savedUris.includes(scene.uri);
 
-  /** 앨범에 저장한다. 실패하면 사람에게 보여 줄 한 줄을 돌려준다. */
-  async function saveToAlbum(uri: string): Promise<string | null> {
-    if (Platform.OS === 'web') return '앨범 저장은 휴대폰 앱에서만 돼요.';
+  // 앨범에 아직 못 넣은 사진. 찍은 사진은 한 장도 빠지면 안 되므로 여기 두었다가 다시 저장한다(DESIGN.md 4번의 "결과").
+  const waiting = useRef<WaitingPhoto[]>([]);
+  const saveLine = useRef<Promise<string | null>>(Promise.resolve(null));
+
+  /** 기다리는 사진을 찍은 순서대로 모두 앨범에 넣는다. ask가 false면 허용 창을 띄우지 않고, 이미 허용돼 있을 때만 넣는다. */
+  async function saveWaiting(ask: boolean): Promise<string | null> {
+    if (!waiting.current.length) return null;
     try {
-      const access = await MediaLibrary.requestPermissionsAsync(true, ['photo']);
-      if (!access.granted) return '앨범에 저장하지 못했어요. 설정에서 사진 추가를 허용해 주세요.';
-      await MediaLibrary.saveToLibraryAsync(uri);
-      setSavedUris((old) => [...old, uri]);
-      return null;
-    } catch { return '앨범에 저장하지 못했어요. 저장 공간을 확인해 주세요.'; }
+      const access = ask ? await MediaLibrary.requestPermissionsAsync(true, ['photo']) : await MediaLibrary.getPermissionsAsync(true, ['photo']);
+      if (!access.granted) return SAVE_DENIED_NOTICE;
+    } catch { return SAVE_FAILED_NOTICE; }
+    let problem: string | null = null;
+    for (const { uri } of [...waiting.current]) {
+      let ok = true;
+      try { await MediaLibrary.saveToLibraryAsync(uri); } catch { ok = false; problem = SAVE_FAILED_NOTICE; }
+      waiting.current = afterTry(waiting.current, uri, ok);
+      if (ok) setSavedUris((old) => old.includes(uri) ? old : [...old, uri]);
+    }
+    return problem;
   }
+
+  /**
+   * 앨범에 저장한다. 실패하면 사람에게 보여 줄 한 줄을 돌려준다. 전에 저장하지 못한 사진도 이때 함께 넣는다.
+   * 한 번에 하나씩만 돌게 줄을 세운다(연달아 찍어도 같은 사진이 두 번 들어가지 않게).
+   */
+  function saveToAlbum(uri: string | null, ask = true): Promise<string | null> {
+    if (Platform.OS === 'web') return Promise.resolve('앨범 저장은 휴대폰 앱에서만 돼요.');
+    if (uri) waiting.current = waitFor(waiting.current, uri);
+    const turn = saveLine.current.then(() => saveWaiting(ask));
+    saveLine.current = turn;
+    return turn;
+  }
+
+  // 설정에서 사진 추가를 허용하고 돌아오면, 그동안 저장하지 못한 사진을 바로 넣는다.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => { if (state === 'active' && waiting.current.length) void saveToAlbum(null, false); });
+    return () => sub.remove();
+  }, []);
 
   async function savePhoto() {
     if (!scene || saved || lock.current) return;
@@ -240,7 +268,7 @@ function FrameApp() {
         </View></View> : <Pressable accessibilityRole="button" disabled={busy} onPress={() => setConfirmReset(true)} style={s.link}><Text style={s.linkText}>새로운 촬영 시작하기</Text></Pressable>}
       </ScrollView>}
 
-      {notice ? <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.notice}><Text style={s.noticeText}>{notice}</Text><Pressable accessibilityRole="button" accessibilityLabel="안내 닫기" onPress={() => setNotice('')} hitSlop={10}><Text style={s.noticeClose}>×</Text></Pressable></View> : null}
+      {notice ? <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.notice}><Text style={s.noticeText} onPress={notice === SAVE_DENIED_NOTICE ? () => { void Linking.openSettings(); } : undefined}>{notice}</Text><Pressable accessibilityRole="button" accessibilityLabel="안내 닫기" onPress={() => setNotice('')} hitSlop={10}><Text style={s.noticeClose}>×</Text></Pressable></View> : null}
       {!(stage === 'references' && !references.length) && <View style={s.footer}>
         {stage === 'references' && <><Text style={s.footerHint}>{enough ? `${references.length}장의 레퍼런스가 준비됐어요` : `레퍼런스를 ${MIN_REFERENCES - references.length}장 더 선택해 주세요`}</Text><Button title="다음  →" onPress={() => dispatch({ type: 'open-check' })} disabled={!enough || busy} /></>}
         {stage === 'check' && <Button title="촬영하기  →" onPress={() => dispatch({ type: 'open-camera' })} />}
