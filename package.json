@@ -46,6 +46,7 @@
     "test": "node --experimental-strip-types --test src/domain/*.test.ts server/*.test.ts scripts/*.test.ts",
     "grade": "node --experimental-strip-types scripts/grade-answer-sheet.ts",
     "sort-selfies": "node --experimental-strip-types scripts/sort-selfies/server.ts",
+    "compare-selfies": "node --experimental-strip-types scripts/sort-selfies/compare.ts",
     "read-photos": "sh scripts/extract-observations/run.sh",
     "codegen:pose": "npm --prefix modules/pose-detector run codegen",
     "setup:analysis": "node scripts/setup-analysis.mjs",
