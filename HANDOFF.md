@@ -23,6 +23,8 @@ Installed: 18:02, yerang/work 543bd2e on the iPhone 13 over the existing app. Th
 
 Safety net (PR 29, commit 267c90f; logged at 18:08; it is not in the 18:02 build): nobody has seen the live face pitch on the phone, and the 18:02 build stays on the first step saying "얼굴이 화면에 들어오게 해요" if the pitch is never readable. With the safety net the front pose is taken from the frames whose pitch was read; if none was, the setup measures sideways only, a turn to one side fills that half of the ring including the top and bottom sectors, and the result is an untrusted profile (guidance by the standard pitch range). Cloud check: `npx tsc --noEmit` exit 0, `npm test` 322 pass.
 
+Installed: 18:10, yerang/work f788ac3 (the 18:02 build plus the safety net) on the iPhone 13 over the 18:02 build. Confirmed from the Mac's log and files (logged here at 18:10): the build started at 18:09:43 and succeeded at 18:10:03 (incremental again), the install finished at 18:10:12, and the installed bundle differs from the 543bd2e bundle. Typecheck clean and 322 tests pass on the Mac. The app was not opened, the camera was not used and no photo was taken. Rollback builds 543bd2e, 759717f, e710a24, bb5b258 and f7ae416 are kept on the Mac.
+
 Not checked (needs the iPhone and a real face)
 - Which side of the ring fills when the head turns. From the code the nose toward the screen's right gives a positive yaw and a lifted chin gives a negative pitch; the photos support the pitch sign. Nobody has seen it on the device.
 - How many frames one lap collects, whether Vision keeps reading pitch through 10 to 13 degrees up and down, and how well the look index read on a turned head fits the line.
