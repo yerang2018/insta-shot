@@ -217,9 +217,10 @@ export function emptySide(ring: readonly number[]): SetupSide | null {
 export function createSelfieSetup(table: SelfieTable, config: SetupConfig = DEFAULT_SETUP_CONFIG): SelfieSetup {
   let step: SetupStep = 'center';
   let samples: SetupSample[] = [];
-  let front: { pitch: number; yaw: number }[] = [];
+  let front: { pitch: number | null; yaw: number }[] = [];
   let frontSinceMs: number | null = null;
-  let origin: { pitch: number; yaw: number } | null = null;
+  /** 정면으로 삼은 고개. 위아래 각도를 한 번도 못 읽었으면 pitch는 null이다. */
+  let origin: { pitch: number | null; yaw: number } | null = null;
   let ring: number[] = Array.from({ length: RING_SECTORS }, () => 0);
   let progress = 0;
   /** 바로 앞 장면도 선을 넘었는지. 한 장면만 튄 것으로는 칸을 채우지 않는다. */
@@ -257,24 +258,25 @@ export function createSelfieSetup(table: SelfieTable, config: SetupConfig = DEFA
     }
 
     if (step === 'center') {
-      const hint: SetupHint | null = now.pitch == null ? 'no-face'
-        : now.faceHeight < config.minSize ? 'far' : now.faceHeight > config.maxSize ? 'near'
+      const hint: SetupHint | null = now.faceHeight < config.minSize ? 'far' : now.faceHeight > config.maxSize ? 'near'
         : Math.abs(now.faceX - SETUP_WINDOW.x) > config.reach || Math.abs(now.faceY - SETUP_WINDOW.y) > config.reach ? 'off-center'
         : Math.abs(now.yaw) > config.frontYaw ? 'turned' : null;
-      if (hint || now.pitch == null) { front = []; frontSinceMs = null; progress = 0; return output(nowMs, hint); }
+      if (hint) { front = []; frontSinceMs = null; progress = 0; return output(nowMs, hint); }
       if (frontSinceMs == null) frontSinceMs = nowMs;
-      front.push({ pitch: now.pitch, yaw: now.yaw });
-      if (now.look != null) samples.push({ pitch: now.pitch, turn: 0, look: now.look });
+      front.push({ pitch: now.pitch ?? null, yaw: now.yaw });
+      if (now.pitch != null && now.look != null) samples.push({ pitch: now.pitch, turn: 0, look: now.look });
       progress = Math.min(front.length / config.frontSamples, (nowMs - frontSinceMs) / config.frontMs);
       if (progress >= 1) {
-        origin = { pitch: median(front.map((item) => item.pitch)), yaw: median(front.map((item) => item.yaw)) };
+        // 위아래 각도를 못 읽는 폰에서도 여기서 막히지 않게, 읽힌 장면만으로 정면을 삼는다. 하나도 없으면 좌우로만 잰다.
+        const pitches = front.flatMap((item) => item.pitch == null ? [] : [item.pitch]);
+        origin = { pitch: pitches.length ? median(pitches) : null, yaw: median(front.map((item) => item.yaw)) };
         step = 'circle'; progress = 0; beyond = false; stepSinceMs = nowMs; filledMs = nowMs;
       }
       return output(nowMs, null);
     }
 
     // 코가 화면 오른쪽을 향하면 돌림이 +, 턱을 들면 위아래 각도가 -다. 그래서 고개가 향한 쪽은 (돌림, -위아래 각도)다.
-    const turned = now.yaw - origin!.yaw, lifted = now.pitch == null ? 0 : origin!.pitch - now.pitch;
+    const turned = now.yaw - origin!.yaw, lifted = now.pitch == null || origin!.pitch == null ? 0 : origin!.pitch - now.pitch;
     if (now.pitch != null && now.look != null && Math.abs(turned) <= config.maxTurn) samples.push({ pitch: now.pitch, turn: Math.abs(turned), look: now.look });
     const across = turned / config.turn, along = lifted / config.nod;
     if (Math.hypot(across, along) >= 1) {
@@ -282,8 +284,11 @@ export function createSelfieSetup(table: SelfieTable, config: SetupConfig = DEFA
         const at = (Math.atan2(along, across) * 180 / Math.PI + 360) % 360, sector = Math.round(at / SECTOR_DEGREES) % RING_SECTORS;
         const add = elapsed / config.sectorMs, before = ring.reduce((sum, fill) => sum + fill, 0);
         // 딱 떨어지지 않는 덧셈 때문에 0.9999에서 멈추지 않게 한다.
-        const fill = (index: number, amount: number) => { const next = ring[index]! + amount; ring[index] = next >= 0.999 ? 1 : next; };
-        fill(sector, add); fill((sector + 1) % RING_SECTORS, add / 2); fill((sector + RING_SECTORS - 1) % RING_SECTORS, add / 2);
+        const fill = (index: number, amount: number) => { const next = ring[(index + RING_SECTORS) % RING_SECTORS]! + amount; ring[(index + RING_SECTORS) % RING_SECTORS] = next >= 0.999 ? 1 : next; };
+        fill(sector, add); fill(sector + 1, add / 2); fill(sector - 1, add / 2);
+        // 위아래 각도를 못 읽는 폰에서는 위아래 칸을 채울 길이 없다. 그때는 좌우로 돌린 것이 그쪽 절반을 다 채우게 해서 끝낼 수 있게 한다
+        // (직선은 못 맞추므로 기준 셀카의 각도로 안내하게 된다).
+        if (origin!.pitch == null) for (const away of [2, 3]) { fill(sector + away, add / 2); fill(sector - away, add / 2); }
         const total = ring.reduce((sum, value) => sum + value, 0);
         if (total > before) filledMs = nowMs;
         progress = total / RING_SECTORS;
