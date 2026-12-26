@@ -334,38 +334,46 @@ export const selfieTableBasis = (photos: number, standard = 0) =>
   standard > 0 ? `기준 셀카 ${standard}장을 포함해 잘 찍은 셀카 ${photos}장을 재서 만든 기준이에요` : `잘 찍은 셀카 ${photos}장을 재서 만든 기준이에요`;
 
 /**
- * 내 얼굴 알려 주기(DESIGN.md 12-3번 7)의 문장. 셀카 문장처럼 한 줄에 들어가게 짧게 쓴다. 사진을 찍지 않는다는 말은 아래 글에 따로 띄운다.
- * 'down-reversed'는 첫 걸음에서 폰을 아래로 움직인 사람에게 하는 말이다.
+ * 내 얼굴 알려 주기(DESIGN.md 12-3번 9, Face ID 설정처럼 고개를 돌려 원을 채우는 방식)의 문장.
+ * 동그란 창 아래에 한 줄로 띄운다. 사진을 찍지 않는다는 말은 그 아래에 따로 띄운다.
+ * 왼쪽·오른쪽은 화면에 보이는 대로다. 앞 카메라는 거울처럼 보여서 내 왼쪽이 화면 왼쪽이다.
  */
 export const SETUP_PHRASES = {
-  front: '정면을 보고 잠깐 그대로',
-  up: '고개는 두고 폰만 위로',
-  down: '이번에는 폰만 아래로',
-  'down-reversed': '이번에는 폰만 위로',
-  turn: '고개를 한쪽으로 천천히',
-  'turn-back': '이번에는 반대쪽으로',
+  center: '얼굴을 원 안에 맞춰요',
+  far: '폰을 조금 더 가까이',
+  near: '폰을 조금 더 멀리',
+  turned: '정면을 봐 주세요',
+  circle: '고개를 천천히 돌려 원을 채워요',
+  up: '고개를 위로 조금 더',
+  down: '고개를 아래로 조금 더',
+  left: '고개를 왼쪽으로 조금 더',
+  right: '고개를 오른쪽으로 조금 더',
   done: '다 됐어요, 안내를 시작해요',
 } as const;
+/** 창 아래에 작게 띄우는 글. */
+export const SETUP_NOTE = '사진은 안 찍어요';
 
-export function setupPhrase({ step, hint, reversed }: Pick<SetupOutput, 'step' | 'hint' | 'reversed'>): string {
-  if (hint) return SELFIE_PHRASES[hint];
-  return SETUP_PHRASES[step === 'down' && reversed ? 'down-reversed' : step];
+export function setupPhrase({ step, hint, toward }: Pick<SetupOutput, 'step' | 'hint' | 'toward'>): string {
+  if (hint === 'no-face' || hint === 'sideways') return SELFIE_PHRASES[hint];
+  if (step === 'done') return SETUP_PHRASES.done;
+  if (step === 'center') return SETUP_PHRASES[hint === 'far' || hint === 'near' || hint === 'turned' ? hint : 'center'];
+  return SETUP_PHRASES[toward ?? 'circle'];
 }
-/** 알려 주는 동안 화면 아래에 띄우는 글. */
-export const setupProgressLabel = (number: number, total: number) => `얼굴 알려 주기 ${number}/${total} · 사진은 안 찍어요`;
+/** 알려 주는 동안 화면 아래에 띄우는 글. filled는 원이 찬 정도(0~1). */
+export const setupProgressLabel = (filled: number) => `얼굴 알려 주기 ${Math.round(Math.max(0, Math.min(1, filled)) * 100)}% · ${SETUP_NOTE}`;
 
-/** 다 알려 준 뒤 한 번 띄우는 글. 얼굴이 어떻다고 말하지 않고, 폰을 어디에 들 때 기준에 가까운지만 말한다. */
+/** 다 알려 준 뒤 한 번 띄우는 글. 얼굴이 어떻다고 말하지 않고, 어떻게 들 때 기준에 가까운지만 말한다. */
 export const SETUP_SUMMARIES = {
-  higher: '보통보다 폰을 조금 높이 들 때 기준에 가까워요',
-  lower: '보통보다 폰을 조금 낮게 들 때 기준에 가까워요',
-  usual: '보통 높이로 들 때 기준에 가까워요',
-  unfit: '움직임이 적어서 기본 높이로 안내할게요',
+  higher: '폰을 조금 더 높이 들거나 턱을 당길 때 기준에 가까워요',
+  lower: '폰을 조금 낮추거나 턱을 살짝 들 때 기준에 가까워요',
+  usual: '기준 셀카와 비슷한 각도일 때 기준에 가까워요',
+  unfit: '움직임이 적어서 기준 셀카의 각도로 안내할게요',
 } as const;
 
 /** 점 6개 판과 처음 화면에 쓰는 설명. */
 export function selfieProfileNote(profile: Pick<SelfieProfile, 'fitted'> | null): string {
-  if (!profile) return '내 얼굴을 알려 주면 그 얼굴에 맞는 폰 높이로 안내해요. 15초쯤 걸리고 사진은 안 찍어요.';
-  return profile.fitted ? '알려 준 얼굴에 맞춘 폰 높이로 안내하고 있어요.' : '알려 준 움직임이 적어서 기본 높이로 안내하고 있어요.';
+  if (!profile) return '내 얼굴을 알려 주면 그 얼굴에 맞는 각도로 안내해요. 고개를 천천히 한 바퀴 돌리면 되고(10초쯤) 사진은 안 찍어요.';
+  return profile.fitted ? '알려 준 얼굴에 맞춘 각도로 안내하고 있어요.' : '알려 준 움직임이 적어서 기준 셀카의 각도로 안내하고 있어요.';
 }
 
 /** 기준에 얼마나 가까운지. 얼굴 점수가 아니라 잘 찍은 셀카들처럼 찍히고 있는 정도다. */

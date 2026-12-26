@@ -144,11 +144,11 @@ const PLACE_WEIGHT = 0.5, ANGLE_WEIGHT = 1;
 const PULL = 0.7;
 
 /**
- * 자리마다 따로 쓰는 폰 높이 범위(자리 id → 범위). 내 얼굴을 알려 준 사람은 그 얼굴에 맞게 구한 높이를 쓴다(selfie-setup.ts).
- * 없는 자리는 종류별 기본 높이(KIND_LIFT)를 쓴다.
+ * 자리마다 따로 쓰는 얼굴의 위아래 각도 범위(자리 id → 범위). 내 얼굴을 알려 준 사람은 그 얼굴에 맞게 고른 각도를 쓴다(selfie-setup.ts).
+ * 없는 자리는 그 자리 기준 셀카의 각도 범위(spot.pitch)를 쓴다.
  */
-export type SelfieHeights = Record<string, Range>;
-export const heightOf = (spot: SelfieSpot, heights: SelfieHeights | null = null): Range | null => KIND_LIFT[spot.kind] ? heights?.[spot.id] ?? KIND_LIFT[spot.kind] : null;
+export type SelfiePitches = Record<string, Range>;
+export const pitchOf = (spot: SelfieSpot, pitches: SelfiePitches | null = null): Range | null => pitches?.[spot.id] ?? spot.pitch ?? null;
 
 /** 지금 자세에서 그 자리까지 얼마나 움직여야 하는지. 작을수록 가깝다. height는 그 자리의 폰 높이 범위. */
 export function spotGap(now: SelfieReading, spot: SelfieSpot, height: Range | null = KIND_LIFT[spot.kind]): number {
@@ -171,10 +171,9 @@ export type SpotChoice = { spot: SelfieSpot; flipped: boolean; inside: boolean; 
  * 고를 순서. 이미 그 자리처럼 들고 있는 자리가 먼저고(그런 자리가 여럿이면 지금 이끌고 있는 자리가 먼저), 그다음은 score(거리 - 사진 수가 끌어당기는 힘)가 작은 순서다.
  * 좌우를 뒤집은 쪽이 더 가까우면 그쪽을 쓴다. keepId는 지금 이끌고 있는 자리.
  */
-export function rankSpots(now: SelfieReading, table: SelfieTable, keepId: string | null = null, heights: SelfieHeights | null = null): SpotChoice[] {
+export function rankSpots(now: SelfieReading, table: SelfieTable, keepId: string | null = null): SpotChoice[] {
   return table.spots.map((spot, index) => {
-    const height = heightOf(spot, heights);
-    const straight = spotGap(now, spot, height), mirrored = spotGap(now, flipSpot(spot), height), gap = Math.min(straight, mirrored);
+    const straight = spotGap(now, spot), mirrored = spotGap(now, flipSpot(spot)), gap = Math.min(straight, mirrored);
     return {
       spot, flipped: mirrored < straight, inside: gap <= (spot.id === keepId ? INSIDE_KEEP : INSIDE),
       score: gap - PULL * Math.log(Math.max(1, spot.count)), gaps: [straight, mirrored] as [number, number], index,
@@ -230,10 +229,8 @@ export type SelfieConfig = {
   lowerRoom: number;
   /** 얼굴 밝기가 사진들의 범위를 이만큼 넘게 벗어나야 말한다(0~1). */
   lightStart: number; lightStop: number;
-  /** 세로 인상이 자리의 범위를 이만큼 넘게 벗어나야 말한다(기준 사진들의 퍼진 정도가 단위). 내 얼굴을 알려 준 뒤에만 쓴다. */
-  lookStart: number; lookStop: number;
   /**
-   * 얼굴의 위아래 각도가 자리의 범위를 이만큼 넘게 벗어나야 말한다(도). 내 얼굴을 알려 주지 않은 사람에게 턱 쪽 비율 대신 쓴다.
+   * 얼굴의 위아래 각도가 범위를 이만큼 넘게 벗어나야 말한다(도). 범위는 그 자리 기준 셀카의 각도이거나, 내 얼굴을 알려 준 사람은 그 안에서 고른 내 각도다.
    * 같은 사진을 좌우로 뒤집어 읽으면 얼굴마다 4도쯤(크게는 10도) 달라져서 넉넉히 둔다. 없으면 각도를 보지 않고 턱 쪽 비율을 본다.
    */
   pitchStart?: number; pitchStop?: number;
@@ -248,33 +245,22 @@ export const DEFAULT_SELFIE_CONFIG: SelfieConfig = {
   phoneTilt: 40, phoneTilted: 20,
   lowerStart: 0.1, lowerStop: 0.05, lowerRoom: 3,
   lightStart: 0.08, lightStop: 0.04,
-  lookStart: 0.45, lookStop: 0.25,
   pitchStart: 7, pitchStop: 4,
 };
 
 /**
  * 고른 자리에 맞추려면 지금 무엇을 고쳐야 하는지 하나만 고른다.
- * 순서: 폰 높이 → 거리 → 얼굴 자리 → 턱 쪽 비율 → 기울기 → 돌리기 → 밝기. 큰 것부터 맞춰야 작은 것이 따라온다.
- * saying은 지금 화면에 떠 있는 안내. soft가 false면 턱 쪽 비율, 얼굴 각도, 밝기는 보지 않는다. faceLight는 표에 적힌 얼굴 밝기 범위.
- * height는 이 자리의 폰 높이 범위다. personal이면 그 높이가 이 사람 얼굴에 맞춰 구한 것이라, 세로 인상으로 턱만 다듬는다
- * (폰 높이는 이미 그 얼굴이 기준처럼 찍히는 곳이므로 폰을 더 움직이라고 하지 않는다).
- * personal이 아니면 얼굴의 위아래 각도를 자리의 범위와 견주고(폰을 더 움직일 여유가 있으면 폰을, 없으면 턱을), 각도를 못 쟀을 때만 턱 쪽 비율을 본다.
+ * 순서: 폰 높이 → 거리 → 얼굴 자리 → 얼굴의 위아래 각도 → 기울기 → 돌리기 → 밝기. 큰 것부터 맞춰야 작은 것이 따라온다.
+ * saying은 지금 화면에 떠 있는 안내. soft가 false면 위아래 각도, 기울기, 돌림, 밝기는 보지 않는다. faceLight는 표에 적힌 얼굴 밝기 범위.
+ * height는 이 자리의 폰 높이 범위, pitch는 맞춰 갈 얼굴의 위아래 각도 범위다(그 자리 기준 셀카의 범위이거나, 내 얼굴을 알려 준 사람은 그 안에서 고른 내 각도).
+ * 각도가 범위에서 벗어나면 폰을 더 움직일 여유가 있을 때는 폰을, 없으면 턱을 움직이게 한다. 각도를 못 쟀을 때만 턱 쪽 비율을 본다.
+ * 세로 인상(얼굴형 숫자)이 기준 범위에 드는지는 묻지 않는다: 기준 셀카에는 얼굴형 보정이 들어간 사진이 많아서
+ * 실제 얼굴로는 닿지 못할 수 있다(예랑님 2026-12-26). 세로 인상은 내 각도를 고르는 데만 쓴다(selfie-setup.ts의 personalPitch).
  */
-/**
- * 내 얼굴을 알려 준 사람의 위아래 각도가 자리의 범위에서 얼마나 벗어났는지(도). 볼 수 없거나 보지 않을 때는 null.
- * lookOff는 세로 인상이 범위에서 벗어난 정도다. 턱을 당기면 각도와 세로 인상이 함께 커지므로,
- * 세로 인상을 범위 밖으로 더 밀어내는 쪽으로는 보지 않는다(둘이 반대로 말하면 끝이 나지 않는다).
- */
-function personalPitchOff(now: SelfieReading, spot: SelfieSpot, lookOff: number): number | null {
-  if (!spot.pitch || now.pitch == null) return null;
-  const off = outside(now.pitch, spot.pitch);
-  return off === 0 || (off < 0 ? lookOff <= 0 : lookOff >= 0) ? off : null;
-}
-
 export function chooseSelfieInstruction(
   now: SelfieReading, spot: SelfieSpot, saying: SelfieInstruction | null = null,
   config: SelfieConfig = DEFAULT_SELFIE_CONFIG, soft = true, faceLight: Range | null = null,
-  height: Range | null = KIND_LIFT[spot.kind], personal = false,
+  height: Range | null = KIND_LIFT[spot.kind], pitch: Range | null = spot.pitch ?? null,
 ): SelfieChoice {
   const said = saying ? selfieAxis(saying) : null;
   const line = (axis: Axis, start: number, stop: number) => said === axis ? stop : start;
@@ -300,16 +286,9 @@ export function chooseSelfieInstruction(
   }
 
   if (soft) {
-    if (personal && spot.look && now.look != null) {
-      const off = outside(now.look, spot.look);
-      // 세로 인상이 범위보다 작으면 아래에서 찍힌 모습(턱이 길고 넓게)이다. 턱을 당기면 위에서 찍힌 모습에 가까워진다.
-      if (Math.abs(off) > line('lower', config.lookStart, config.lookStop)) return { instruction: off < 0 ? 'chin-down' : 'chin-up', strength: 'small' };
-      // 내 얼굴에 맞춘 높이에서도 얼굴의 위아래 각도가 기준 사진들과 크게 다르면 턱으로 맞춘다(폰은 이미 내 높이에 있다).
-      const tilt = config.pitchStart != null ? personalPitchOff(now, spot, off) : null;
-      if (tilt != null && Math.abs(tilt) > line('lower', config.pitchStart!, config.pitchStop ?? config.pitchStart! / 2)) return { instruction: tilt < 0 ? 'chin-down' : 'chin-up', strength: 'small' };
-    } else if (spot.pitch && now.pitch != null && config.pitchStart != null) {
+    if (pitch && now.pitch != null && config.pitchStart != null) {
       // 기준 사진들과 같은 각도로 얼굴이 찍히는지를 바로 견준다. 각도가 범위보다 작으면 카메라가 얼굴을 기준보다 아래에서 보는 것이다.
-      const off = outside(now.pitch, spot.pitch);
+      const off = outside(now.pitch, pitch);
       if (Math.abs(off) > line('lower', config.pitchStart, config.pitchStop ?? config.pitchStart / 2)) {
         const room = height && now.lift != null ? (off < 0 ? height[2] - now.lift : now.lift - height[0]) : 0;
         const byPhone = room > config.lowerRoom;
@@ -360,10 +339,10 @@ export type SelfieScoreParts = { lift: number; size: number; place: number; chin
 /** 한가운데에서 떨어진 거리 ÷ (그쪽 범위 끝까지의 거리 + 말을 꺼내는 선). */
 const away = (value: number, [small, middle, large]: Range, start: number) => Math.abs(value - middle) / ((value < middle ? middle - small : large - middle) + start);
 
-/** 인자는 chooseSelfieInstruction과 같다. soft가 false면 턱(세로 인상), 기울기, 돌림, 밝기는 0이다. */
+/** 인자는 chooseSelfieInstruction과 같다. soft가 false면 턱(얼굴의 위아래 각도), 기울기, 돌림, 밝기는 0이다. */
 export function selfieScoreParts(
   now: SelfieReading, spot: SelfieSpot, config: SelfieConfig = DEFAULT_SELFIE_CONFIG, soft = true, faceLight: Range | null = null,
-  height: Range | null = KIND_LIFT[spot.kind], personal = false,
+  height: Range | null = KIND_LIFT[spot.kind], pitch: Range | null = spot.pitch ?? null,
 ): SelfieScoreParts {
   // 크기는 배수로 견준다(로그).
   const logs = (range: Range): Range => [Math.log(range[0]), Math.log(range[1]), Math.log(range[2])];
@@ -371,9 +350,7 @@ export function selfieScoreParts(
     lift: height && now.lift != null ? away(now.lift, height, config.liftStart) : 0,
     size: away(Math.log(now.faceHeight), logs(spot.faceHeight), Math.log(config.sizeStart)),
     place: Math.max(away(now.faceX, spot.faceX, config.placeStart), away(now.faceY, spot.faceY, config.placeStart)),
-    chin: !soft ? 0 : personal && spot.look && now.look != null
-      ? Math.max(away(now.look, spot.look, config.lookStart), config.pitchStart != null && personalPitchOff(now, spot, outside(now.look, spot.look)) != null ? away(now.pitch!, spot.pitch!, config.pitchStart) : 0)
-      : spot.pitch && now.pitch != null && config.pitchStart != null ? away(now.pitch, spot.pitch, config.pitchStart)
+    chin: !soft ? 0 : pitch && now.pitch != null && config.pitchStart != null ? away(now.pitch, pitch, config.pitchStart)
       : spot.lower && now.lower != null ? away(now.lower, spot.lower, config.lowerStart) : 0,
     roll: soft ? away(now.roll, spot.roll, config.rollStart) : 0,
     yaw: soft ? away(now.yaw, spot.yaw, config.yawStart) : 0,
@@ -388,9 +365,9 @@ export function selfieScoreParts(
  */
 export function selfieScore(
   now: SelfieReading, spot: SelfieSpot, config: SelfieConfig = DEFAULT_SELFIE_CONFIG, soft = true, faceLight: Range | null = null,
-  height: Range | null = KIND_LIFT[spot.kind], personal = false,
+  height: Range | null = KIND_LIFT[spot.kind], pitch: Range | null = spot.pitch ?? null,
 ): number {
-  const { lift, size, place, chin, roll, yaw, light } = selfieScoreParts(now, spot, config, soft, faceLight, height, personal);
+  const { lift, size, place, chin, roll, yaw, light } = selfieScoreParts(now, spot, config, soft, faceLight, height, pitch);
   const worst = Math.max(lift, size, place, chin, roll, yaw, LIGHT_SCORE_WEIGHT * light), score = Math.round(100 - SCORE_STEP * worst);
   // 선을 조금이라도 넘었으면 반올림으로 OK 선에 올라가지 않게 한다: OK 선 이상이면 말을 꺼낼 것이 하나도 없다는 뜻이어야 한다.
   return Math.max(0, Math.min(100, worst > 1 ? Math.min(score, SCORE_OK - 1) : score));
@@ -414,14 +391,14 @@ export type SelfieOutput = SelfieChoice & {
   reading: SelfieReading | null;
   /** 기준에 얼마나 가까운지(0~100). 초록불이면 SCORE_OK 이상, 아니면 그 아래다. 자리를 못 골랐으면 null. */
   score: number | null;
-  /** 지금 자리의 폰 높이가 이 사람 얼굴에 맞춰 구한 것인지. */
+  /** 지금 자리의 위아래 각도가 이 사람 얼굴에 맞춰 고른 것인지. */
   personal: boolean;
 };
 
 export type SelfieSession = {
   update(observation: Observation, nowMs: number): SelfieOutput; reset(): void;
-  /** 내 얼굴에 맞춘 폰 높이를 넣거나(null이면 뺀다) 바꾼다. 고른 자리는 처음부터 다시 고른다. */
-  setHeights(heights: SelfieHeights | null): void;
+  /** 내 얼굴에 맞춘 위아래 각도를 넣거나(null이면 뺀다) 바꾼다. 고른 자리는 처음부터 다시 고른다. */
+  setPitches(pitches: SelfiePitches | null): void;
 };
 
 /** 처음 고르기 전에 지켜보는 시간, 다른 자리로 갈아타기 전에 지켜보는 시간, 얼굴이 사라진 뒤 처음부터 다시 고르기까지의 시간. */
@@ -446,9 +423,9 @@ const blend = (before: number | null, now: number | null, weight: number) => now
 /** 촬영 한 번 동안 이어지는 셀카 안내. */
 export function createSelfieSession(
   table: SelfieTable, config: SelfieConfig = DEFAULT_SELFIE_CONFIG, timing: SessionTiming = DEFAULT_SESSION_TIMING,
-  initialHeights: SelfieHeights | null = null,
+  initialPitches: SelfiePitches | null = null,
 ): SelfieSession {
-  let heights = initialHeights;
+  let pitches = initialPitches;
   let smoothed: SelfieReading | null = null;
   let lastUpdateMs: number | null = null, lastSeenMs: number | null = null, seenSinceMs: number | null = null;
   let pick: { id: string; flipped: boolean } | null = null;
@@ -476,7 +453,7 @@ export function createSelfieSession(
 
   /** 지금 이끄는 자리. 좌우는 가까운 쪽을 따르고, 자세가 바뀌어 다른 자리가 계속 더 가까우면 갈아탄다. */
   function choose(now: SelfieReading, nowMs: number): SelfieSpot | null {
-    const ranked = rankSpots(now, table, pick?.id ?? null, heights);
+    const ranked = rankSpots(now, table, pick?.id ?? null);
     const best = ranked[0];
     if (!best) return null;
     const take = (choice: SpotChoice) => {
@@ -521,13 +498,13 @@ export function createSelfieSession(
       return { ...displayed, ready: false, spot: null, target: null, reading: smoothed, score: null, personal: false };
     }
 
-    const height = heightOf(spot, heights), personal = heights?.[spot.id] != null;
+    const height = KIND_LIFT[spot.kind], pitch = pitchOf(spot, pitches), personal = pitches?.[spot.id] != null;
     const saying = displayed && selfieAxis(displayed.instruction) ? displayed.instruction : null;
-    let wanted = chooseSelfieInstruction(smoothed, spot, saying, config, true, lightWaived ? null : table.faceLight, height, personal);
+    let wanted = chooseSelfieInstruction(smoothed, spot, saying, config, true, lightWaived ? null : table.faceLight, height, pitch);
     const axis = selfieAxis(wanted.instruction);
     if (axis === 'light') {
       if (lightSinceMs == null) lightSinceMs = nowMs;
-      else if (nowMs - lightSinceMs >= LIGHT_GIVE_UP_MS) { lightWaived = true; wanted = chooseSelfieInstruction(smoothed, spot, saying, config, true, null, height, personal); }
+      else if (nowMs - lightSinceMs >= LIGHT_GIVE_UP_MS) { lightWaived = true; wanted = chooseSelfieInstruction(smoothed, spot, saying, config, true, null, height, pitch); }
     } else {
       lightSinceMs = null;
       // 폰을 옮기라는 말이 나왔으면 빛도 달라졌을 수 있으니 밝기를 다시 본다.
@@ -548,10 +525,10 @@ export function createSelfieSession(
     if (displayed.instruction === 'hold') { if (holdSinceMs == null) holdSinceMs = nowMs; } else holdSinceMs = null;
     const ready = holdSinceMs != null && nowMs - holdSinceMs >= timing.readyDelayMs;
     // 점수와 초록불이 서로 다른 말을 하지 않게 맞춘다: 초록불이면 OK 선 이상, 아니면 그 아래.
-    const raw100 = selfieScore(smoothed, spot, config, true, lightWaived ? null : table.faceLight, height, personal);
+    const raw100 = selfieScore(smoothed, spot, config, true, lightWaived ? null : table.faceLight, height, pitch);
     const score = ready ? Math.max(SCORE_OK, raw100) : Math.min(SCORE_OK - 1, raw100);
     return { ...displayed, ready, spot, target: selfieTarget(smoothed, spot), reading: smoothed, score, personal };
   }
 
-  return { update, reset, setHeights(next) { heights = next; pick = null; rival = null; lightSinceMs = null; lightWaived = false; } };
+  return { update, reset, setPitches(next) { pitches = next; pick = null; rival = null; lightSinceMs = null; lightWaived = false; } };
 }
