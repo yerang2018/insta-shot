@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>셀카 나누기</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: #111; color: #f5f5f5; font: 16px/1.5 -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; display: grid; grid-template-rows: auto 1fr auto; }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 20px; }
+  #count { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bar { flex: 1; height: 4px; border-radius: 2px; background: #333; overflow: hidden; } .bar i { display: block; height: 100%; width: 0; background: #f5f5f5; }
+  main { min-height: 0; display: grid; place-items: center; padding: 0 20px; text-align: center; }
+  main img, main canvas { max-width: 100%; max-height: 100%; min-height: 0; height: 100%; object-fit: contain; border-radius: 10px; }
+  main p { max-width: 30em; margin: 0; white-space: pre-line; font-size: 18px; }
+  footer { min-height: 272px; padding: 14px 20px 20px; display: grid; align-content: center; justify-items: center; gap: 12px; }
+  .row { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; max-width: 1080px; }
+  [hidden] { display: none !important; }
+  #why button { min-width: 0; padding: 9px 14px; border-radius: 999px; } #why button[aria-pressed="true"] { background: #f5f5f5; color: #111; }
+  #why { display: grid; gap: 12px; justify-items: center; } #why p { margin: 0; color: #bbb; } #note { font: inherit; color: inherit; background: #2a2a2a; border: 1px solid #555; border-radius: 10px; padding: 9px 14px; width: min(420px, 90vw); }
+  button { font: inherit; color: inherit; background: #2a2a2a; border: 0; border-radius: 12px; padding: 13px 20px; min-width: 150px; cursor: pointer; }
+  button:hover { background: #3a3a3a; } button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; } button:disabled { opacity: .35; cursor: default; }
+  button.good { background: #1f7a3a; } button.good:hover { background: #26934a; }
+  button.bad { background: #8c2f2f; } button.bad:hover { background: #a83a3a; }
+  button kbd { font: inherit; opacity: .7; margin-inline: 6px; }
+  body.quiet footer { visibility: hidden; }
+</style>
+<body class="quiet">
+<header><span id="count"></span><div class="bar"><i id="done"></i></div></header>
+<main id="stage" aria-live="polite"><p>사진을 준비하고 있어요.</p></main>
+<footer>
+  <div class="row" id="first">
+    <button class="bad" data-choice="bad"><kbd>←</kbd>안 괜찮음</button>
+    <button data-choice="skip"><kbd>↓</kbd>셀카 아님</button>
+    <button id="undo"><kbd>↑</kbd>되돌리기</button>
+    <button class="good" data-choice="good">괜찮음<kbd>→</kbd></button>
+  </div>
+  <div id="why" hidden>
+    <p id="ask"></p><div class="row" id="reasons"></div>
+    <input id="note" maxlength="200" placeholder="이유를 짧게 적어 주세요" aria-label="기타 이유" hidden>
+    <div class="row"><button id="back"><kbd>↑</kbd>다시 고르기</button><button id="next">다음 사진<kbd>Enter</kbd></button></div>
+  </div>
+</footer>
+<script type="module">
+import { findTiles, THUMB_SIDE } from '/grid.js';
+import { BAD_REASONS, GOOD_REASONS } from '/reasons.js';
+const $ = (id) => document.getElementById(id), stage = $('stage');
+const say = (text) => { const p = document.createElement('p'); p.textContent = text; stage.replaceChildren(p); };
+const post = async (path, body) => { const reply = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); if (!reply.ok) throw new Error(path); return reply.json(); };
+const load = (src) => new Promise((ok, fail) => { const image = new Image(); image.onload = () => ok(image); image.onerror = fail; image.src = src; });
+const canvasOf = (width, height) => { const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; return [canvas, canvas.getContext('2d', { willReadFrequently: true })]; };
+
+/** 화면 기록을 이만큼씩 건너뛰며 본다(초). 두 번 잇달아 화면이 그대로면 멈춘 것이다. */
+const STILL_STEP = 0.2, STILL_CHANGE = 1.5;
+
+/** 겹쳐 캡처한 같은 사진을 알아보는 작은 흑백 그림. */
+function thumbOf(source, x, y, width, height) {
+  // 한 번에 너무 작게 줄이면 띄엄띄엄 집어서, 두 번에 나누어 줄인다.
+  const [middle, first] = canvasOf(THUMB_SIDE * 8, THUMB_SIDE * 8), [, last] = canvasOf(THUMB_SIDE, THUMB_SIDE);
+  first.imageSmoothingQuality = last.imageSmoothingQuality = 'high';
+  first.drawImage(source, x, y, width, height, 0, 0, middle.width, middle.height); last.drawImage(middle, 0, 0, THUMB_SIDE, THUMB_SIDE);
+  const { data } = last.getImageData(0, 0, THUMB_SIDE, THUMB_SIDE);
+  return Array.from({ length: THUMB_SIDE * THUMB_SIDE }, (_, i) => Math.round(data[i * 4] * 0.3 + data[i * 4 + 1] * 0.59 + data[i * 4 + 2] * 0.11));
+}
+const pieces = (whole, tiles) => tiles.map((box) => {
+  const [piece, draw] = canvasOf(box.width, box.height); draw.drawImage(whole, box.x, box.y, box.width, box.height, 0, 0, box.width, box.height);
+  return { jpeg: piece.toDataURL('image/jpeg', 0.95).split(',')[1], thumb: thumbOf(whole, box.x, box.y, box.width, box.height) };
+});
+/** 화면 기록에서 스크롤이 멈춘 화면만 골라 사진을 잘라 낸다. 움직이는 동안의 화면은 흐려서 쓰지 않는다. */
+async function cutVideo(path, tell) {
+  const video = document.createElement('video'); video.muted = true; video.preload = 'auto';
+  await new Promise((ok, fail) => { video.onloadeddata = ok; video.onerror = () => fail(new Error('영상을 열지 못함')); video.src = `/inbox?path=${encodeURIComponent(path)}`; });
+  const seek = (time) => new Promise((ok, fail) => { video.onseeked = ok; video.onerror = fail; video.currentTime = time; });
+  const width = video.videoWidth, height = video.videoHeight, [whole, context] = canvasOf(width, height), [, small] = canvasOf(48, 96);
+  let before = null, taken = null, found = 0;
+  for (let time = 0; time < video.duration; time += STILL_STEP) {
+    await seek(time); small.drawImage(video, 0, 0, 48, 96);
+    const { data } = small.getImageData(0, 0, 48, 96), now = data.filter((_, i) => i % 4 === 1);
+    const change = (other) => other ? now.reduce((sum, value, i) => sum + Math.abs(value - other[i]), 0) / now.length : Infinity;
+    const still = change(before) < STILL_CHANGE; before = now;
+    // 멈춰 있고, 앞에서 이미 자른 화면이 아닐 때만 자른다.
+    if (!still || change(taken) < STILL_CHANGE) continue;
+    taken = now; context.drawImage(video, 0, 0, width, height);
+    const tiles = findTiles(context.getImageData(0, 0, width, height));
+    if (tiles.length) { const { added } = await post('/cut', { path, more: true, tiles: pieces(whole, tiles) }); found += added; }
+    tell(Math.min(99, Math.round(time / video.duration * 100)), found);
+  }
+  video.removeAttribute('src'); video.load();
+  return post('/cut', { path });
+}
+async function cutOne(path, tell) {
+  if (/\.(mp4|mov|m4v|webm)$/i.test(path)) return cutVideo(path, tell);
+  const image = await load(`/inbox?path=${encodeURIComponent(path)}`), width = image.naturalWidth, height = image.naturalHeight;
+  const [whole, context] = canvasOf(width, height); context.drawImage(image, 0, 0);
+  const tiles = findTiles(context.getImageData(0, 0, width, height));
+  if (!tiles.length) return post('/cut', { path, whole: { thumb: thumbOf(whole, 0, 0, width, height) } });
+  return post('/cut', { path, tiles: pieces(whole, tiles) });
+}
+
+let photos = [], choices = {}, at = 0, busy = false, left = '';
+/** 이유를 고르는 중이면 그 판단, 아니면 null. */
+let asking = null;
+const trail = [];
+const sorted = () => photos.filter((photo) => choices[photo.id]).length;
+function show() {
+  const count = sorted();
+  asking = null; $('why').hidden = true; $('first').hidden = false;
+  $('count').textContent = `${count} / ${photos.length}`; $('done').style.width = `${photos.length ? count / photos.length * 100 : 0}%`; $('undo').disabled = !trail.length;
+  at = photos.findIndex((photo) => !choices[photo.id]);
+  document.body.classList.toggle('quiet', at < 0 && !trail.length);
+  for (const button of document.querySelectorAll('[data-choice]')) button.disabled = at < 0;
+  if (at < 0) {
+    const n = (is) => photos.filter((photo) => choices[photo.id]?.is === is).length;
+    return say(photos.length ? `다 나누셨어요. 고맙습니다!\n괜찮음 ${n('good')}장 · 안 괜찮음 ${n('bad')}장 · 셀카 아님 ${n('skip')}장${left}\n창을 닫으셔도 저장돼 있어요.` : `나눌 셀카가 아직 없어요.${left}`);
+  }
+  const { id, content } = photos[at], image = new Image(); image.alt = `${count + 1}번째 셀카`; image.src = `/photo?id=${id}`; stage.replaceChildren(image);
+  // 화면 캡처는 사진 부분만 보여 준다. 글과 단추가 보이면 판단에 끼어든다.
+  if (content) image.decode().then(() => {
+    if (photos[at]?.id !== id || !image.isConnected) return;
+    const [part, draw] = canvasOf(Math.round(content.width * image.naturalWidth), Math.round(content.height * image.naturalHeight));
+    draw.drawImage(image, content.x * image.naturalWidth, content.y * image.naturalHeight, part.width, part.height, 0, 0, part.width, part.height); part.setAttribute('role', 'img'); part.setAttribute('aria-label', image.alt); image.replaceWith(part);
+  }).catch(() => {});
+  const next = photos.find((photo, index) => index > at && !choices[photo.id]); if (next) new Image().src = `/photo?id=${next.id}`;
+}
+const keyName = (code) => code.replace(/^(Digit|Key)/, '');
+function ask(is) {
+  asking = { is, reasons: new Set() };
+  $('ask').textContent = is === 'bad' ? '어떤 점이 안 괜찮은가요? 여러 개 골라도 되고, 그냥 넘겨도 돼요.' : '어떤 점이 괜찮은가요? 여러 개 골라도 되고, 그냥 넘겨도 돼요.';
+  $('reasons').replaceChildren(...(is === 'bad' ? BAD_REASONS : GOOD_REASONS).map((reason) => {
+    const button = document.createElement('button'), key = document.createElement('kbd');
+    key.textContent = keyName(reason.key); button.append(key, reason.label); button.dataset.reason = reason.id; button.setAttribute('aria-pressed', 'false');
+    button.addEventListener('click', () => { button.blur(); toggle(reason.id); }); return button;
+  }));
+  $('note').value = ''; $('note').hidden = true; $('first').hidden = true; $('why').hidden = false;
+}
+function toggle(id) {
+  if (!asking) return;
+  const on = !asking.reasons.has(id); if (on) asking.reasons.add(id); else asking.reasons.delete(id);
+  document.querySelector(`[data-reason="${id}"]`).setAttribute('aria-pressed', String(on));
+  if (id.endsWith('other')) { $('note').hidden = !on; if (on) $('note').focus(); else $('note').value = ''; }
+}
+async function keep(choice) {
+  if (busy || at < 0) return;
+  busy = true; const id = photos[at].id;
+  try { await post('/choose', { id, ...choice }); choices[id] = choice; trail.push(id); show(); } catch { say('저장하지 못했어요. 이 창을 새로 고쳐 주세요. 앞에서 나눈 것은 남아 있어요.'); } finally { busy = false; }
+}
+const next = () => { if (asking) { const choice = { is: asking.is, reasons: [...asking.reasons], note: $('note').value }; $('note').blur(); keep(choice); } };
+async function undo() {
+  if (busy || !trail.length) return;
+  busy = true; const id = trail[trail.length - 1];
+  try { await post('/choose', { id }); trail.pop(); delete choices[id]; show(); } finally { busy = false; }
+}
+const pick = (is) => { if (at < 0) return; if (is === 'skip') keep({ is }); else ask(is); };
+addEventListener('keydown', (event) => {
+  if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || document.body.classList.contains('quiet')) return;
+  // 한글을 쓰는 중에 누른 Enter는 글자를 끝내는 것이지 다음으로 가는 것이 아니다.
+  if (event.target === $('note')) { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); next(); } return; }
+  // 한글 자판이어도 같은 자리의 키로 알아보게 key가 아니라 code를 본다.
+  const act = asking
+    ? { Enter: next, NumpadEnter: next, ArrowUp: show, Backspace: show, [asking.is === 'good' ? 'ArrowRight' : 'ArrowLeft']: next, [asking.is === 'good' ? 'ArrowLeft' : 'ArrowRight']: () => ask(asking.is === 'good' ? 'bad' : 'good') }[event.code]
+      ?? ((reason) => reason && (() => toggle(reason.id)))((asking.is === 'bad' ? BAD_REASONS : GOOD_REASONS).find((one) => one.key === event.code))
+    : { ArrowRight: () => pick('good'), ArrowLeft: () => pick('bad'), ArrowDown: () => pick('skip'), ArrowUp: undo, Backspace: undo }[event.code];
+  if (act) { event.preventDefault(); act(); }
+});
+for (const button of document.querySelectorAll('[data-choice]')) button.addEventListener('click', () => { button.blur(); pick(button.dataset.choice); });
+$('undo').addEventListener('click', () => { $('undo').blur(); undo(); });
+$('back').addEventListener('click', () => { $('back').blur(); show(); });
+$('next').addEventListener('click', () => { $('next').blur(); next(); });
+
+try {
+  let state = await (await fetch('/state')).json();
+  const failed = [];
+  for (const [index, path] of state.waiting.entries()) { const text = `받은 것을 한 장씩 자르고 있어요. ${index + 1} / ${state.waiting.length}`; say(text); try { await cutOne(path, (percent, found) => say(`${text}\n화면 기록 ${percent}% · 찾은 사진 ${found}장`)); } catch (error) { console.error(error); failed.push(path); } }
+  say('얼굴이 있는 사진을 고르고 있어요. 300장이면 몇 분 걸려요.');
+  state = await post('/read', {});
+  if (failed.length) console.warn('열지 못한 파일', failed);
+  // 같은 사람 사진을 이어서 보여 준다. 얼굴이 아니라 찍은 방법을 견주기 쉽다.
+  const groups = [...new Set(state.photos.map((photo) => photo.group))];
+  const missing = Object.entries(state.hidden).map(([why, count]) => `${why} ${count}장`).join(', ');
+  if (missing || failed.length) left = `\n보여 드리지 않은 것: ${[missing, failed.length ? `열지 못한 파일 ${failed.length}개` : ''].filter(Boolean).join(', ')}`;
+  photos = groups.flatMap((group) => state.photos.filter((photo) => photo.group === group)); choices = state.choices;
+  show();
+} catch (error) { console.error(error); say('화면을 열지 못했어요. 새로 고쳐 주세요.'); }
+</script>
+</body>
+</html>
