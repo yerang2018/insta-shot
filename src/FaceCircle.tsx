@@ -20,7 +20,7 @@ export default function FaceCircle({ width, height, ring, phrase, note, toward, 
   toward: SetupSide | null;
   done: boolean;
 }) {
-  const diameter = Math.min(width * SETUP_WINDOW.diameter, height * 0.6), radius = diameter / 2;
+  const diameter = Math.min(width * SETUP_WINDOW.diameter, height * 0.57), radius = diameter / 2;
   const cx = width * SETUP_WINDOW.x, cy = height * SETUP_WINDOW.y;
   // 창 밖을 덮는 판: 아주 두꺼운 테두리를 가진 동그라미라서 가운데만 뚫려 보인다.
   const cover = Math.max(width, height);

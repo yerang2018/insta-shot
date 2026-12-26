@@ -397,8 +397,8 @@ test('알려 주기 문장은 어느 쪽으로 움직일지 말하고, 사진을
   assert.equal(setupPhrase({ step: 'circle', hint: null, toward: null }), SETUP_PHRASES.circle);
   assert.equal(setupPhrase({ step: 'circle', hint: 'no-face', toward: 'up' }), SELFIE_PHRASES['no-face']);
   assert.equal(SETUP_NOTE, '사진은 안 찍어요');
-  assert.equal(setupProgressLabel(0.42), '얼굴 알려 주기 42% · 사진은 안 찍어요');
-  assert.equal(setupProgressLabel(0), '얼굴 알려 주기 0% · 사진은 안 찍어요');
+  assert.equal(setupProgressLabel(0.42), '얼굴 알려 주기 42%');
+  assert.equal(setupProgressLabel(0), '얼굴 알려 주기 0%');
   for (const line of [...Object.values(SETUP_SUMMARIES), selfieProfileNote(null), selfieProfileNote({ fitted: true }), selfieProfileNote({ fitted: false })]) {
     assert.ok(!/AI|인공지능|예쁜|못생|점수/.test(line), line);
   }

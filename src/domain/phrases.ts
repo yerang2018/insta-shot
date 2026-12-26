@@ -359,8 +359,8 @@ export function setupPhrase({ step, hint, toward }: Pick<SetupOutput, 'step' | '
   if (step === 'center') return SETUP_PHRASES[hint === 'far' || hint === 'near' || hint === 'turned' ? hint : 'center'];
   return SETUP_PHRASES[toward ?? 'circle'];
 }
-/** 알려 주는 동안 화면 아래에 띄우는 글. filled는 원이 찬 정도(0~1). */
-export const setupProgressLabel = (filled: number) => `얼굴 알려 주기 ${Math.round(Math.max(0, Math.min(1, filled)) * 100)}% · ${SETUP_NOTE}`;
+/** 알려 주는 동안 화면 아래 막대에 띄우는 글. filled는 원이 찬 정도(0~1). 사진을 안 찍는다는 말은 창 아래에 따로 있다. */
+export const setupProgressLabel = (filled: number) => `얼굴 알려 주기 ${Math.round(Math.max(0, Math.min(1, filled)) * 100)}%`;
 
 /** 다 알려 준 뒤 한 번 띄우는 글. 얼굴이 어떻다고 말하지 않고, 어떻게 들 때 기준에 가까운지만 말한다. */
 export const SETUP_SUMMARIES = {

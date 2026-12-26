@@ -507,7 +507,7 @@ export default function CaptureScreen({ recommend, theme, startFront, references
         </View>}
       {/* 카메라 화면은 손가락을 하나만 받는다. 그래서 그 위에 투명한 판을 덮어 두 손가락 확대와 눌러서 초점 맞추기를 받는다. */}
       {hasPermission && device && <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={(event) => focusAt(event.nativeEvent.locationX, event.nativeEvent.locationY)} />}
-      {grid && <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      {grid && !setupOn && <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         {(['33.333%', '66.667%'] as const).map((at) => <React.Fragment key={at}><View style={[s.gridV, { left: at }]} /><View style={[s.gridH, { top: at }]} /></React.Fragment>)}
       </View>}
       {overlay && <ReferenceOverlay key={references.map((photo) => photo.uri).join('|')} references={references} />}
@@ -520,13 +520,14 @@ export default function CaptureScreen({ recommend, theme, startFront, references
       {countdown != null && <View pointerEvents="none" style={s.countdownArea}><Text style={[s.countdown, iconTurn]}>{countdown}</Text></View>}
       {switching && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000' }]} />}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: blink }]} />
-      {lenses.length > 1 && <View style={[s.lensRow, { bottom: width * 0.038, transform: [{ translateX: lensShift }] }]} pointerEvents="box-none" {...lensDragResponder.panHandlers}>{lenses.map((lens, index) => {
+      {lenses.length > 1 && !setupOn && <View style={[s.lensRow, { bottom: width * 0.038, transform: [{ translateX: lensShift }] }]} pointerEvents="box-none" {...lensDragResponder.panHandlers}>{lenses.map((lens, index) => {
         const on = index === activeLensIndex(lenses, activeZoom);
         return <Pressable key={lens.label} accessibilityRole="button" accessibilityLabel={`${lens.label}배`} accessibilityState={{ selected: on }} hitSlop={8}
           onPress={() => onSettings({ zoom: lens.zoom })} style={[s.lens, { width: pill.lens, height: pill.lens, borderRadius: pill.lens / 2 }, on && s.lensOn]}><Text style={[s.lensText, { fontSize: width * 0.039 }, on && { color: YELLOW }, iconTurn]}>{on ? `${shownZoomLabel(lens, activeZoom, oneX)}×` : lens.label}</Text></Pressable>;
       })}</View>}
-      {setupOn && setup && setup.step !== 'done' && <View pointerEvents="box-none" style={[s.cardBar, { bottom: width * 0.038 + (lenses.length > 1 ? pill.lens + width * 0.028 : 0) }]}>
-        <View accessible accessibilityLabel={setupProgressLabel(setup.step === 'circle' ? setup.progress : 0)} style={s.cardLabel}>
+      {/* 알려 주는 동안에는 배율 단추를 치우고 맨 아래에 진행 막대만 둔다. */}
+      {setupOn && setup && setup.step !== 'done' && <View pointerEvents="box-none" style={[s.cardBar, { bottom: width * 0.038 }]}>
+        <View accessible accessibilityLabel={`${setupProgressLabel(setup.step === 'circle' ? setup.progress : 0)} · ${SETUP_NOTE}`} style={s.cardLabel}>
           <Text style={s.cardLabelText} numberOfLines={1}>{setupProgressLabel(setup.step === 'circle' ? setup.progress : 0)}</Text>
           <View style={s.setupTrack}><View style={[s.setupFill, { width: `${Math.round((setup.step === 'circle' ? setup.progress : 0) * 100)}%` }]} /></View>
         </View>

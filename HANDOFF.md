@@ -2,6 +2,28 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-26 17:58: the face setup works like the Face ID setup (Claude, cloud)
+
+예랑님 tried 759717f on the phone for a moment ("일단 나쁘진 않아") and wrote at 17:32: the setup wording is unfriendly ("얼굴을 한쪽으로" does not say which way); measure the face the way the iPhone Face ID setup does (front camera on, slowly turn the face so front, sides, up and down are measured; a screen recording of the Face ID setup and a Short on how Face ID works were attached); and nearly every standard selfie is retouched, which has to be taken into account. DESIGN.md 12-3 item 9 was written before the code.
+
+What changed
+- `selfie-setup.ts` is rewritten. Two steps: centre the face in a round window (about one second; that head pose becomes "front"), then turn the head slowly. The ring around the window has 12 sectors. A sector fills while the head points that way at least 14 degrees sideways or 10 degrees up/down from the front pose (350 ms fills it; the two neighbours fill at half speed, so a plain up, down, left, right also completes the ring). One lap, no photo. After 3 idle seconds the empty side is named ("고개를 왼쪽으로 조금 더"); after 20 seconds "여기까지만" is offered, and "나중에" still postpones.
+- The profile is version 3 and old profiles are dropped: the look index is fitted against the face pitch that Vision reads directly (look ≈ base + perPitch × pitch + perTurn × turn), not against the phone height. It is trusted only with 30 samples, a 14 degree pitch span, a slope of at least 0.03 per degree (the look index contains the pitch itself, which alone gives 0.02) and a fit of 0.25.
+- Retouched standards: the look index (jaw and chin ratios) no longer decides OK. OK and the score use phone height, face size, place, face pitch, roll, yaw and light. The look index only picks the personal face pitch, and that pitch is clamped to the spot's standard pitch range (centre plus or minus 3 degrees, cut at the range ends). Without a trusted profile the spot's standard pitch range is used as before.
+- Phone height is the usual range per kind again (`SelfieHeights` is gone; `SelfiePitches` and `pitchOf` replace it). `lookStart`/`lookStop` are removed from the config.
+- `FaceCircle.tsx`: dark cover with a round window, 60 ticks that grow and turn green, the sentence and "사진은 안 찍어요" under the window; the hinted side shows yellow ticks. The grid and the lens buttons are hidden during the setup. The intro text and the settings sheet text were updated.
+- `check-selfies.ts` scores with the standard pitch range (no look check).
+
+Checked
+- Cloud: `npx tsc --noEmit` exit 0, `npm test` 321 pass.
+- Self-check: 33 of 34 standard selfies OK against the table as built, 27 of 34 leave-one-out (was 26; 5 of the 7 misses score 94).
+- Browser stand-in camera (the stub can now turn its head): far face, off-centre face and turned head are told what to do; one lap fills the ring to 100% and ends with the full green ring; the profile is saved as version 3 and fitted; guidance then uses the personal pitch range ("얼굴 각도 17도(기준 17~20)(내 얼굴)") and reaches OK; lifting the chin gives "턱을 살짝 당겨요"; redo and "나중에" work; a head turned only sideways gets "고개를 왼쪽으로 조금 더" and then "고개를 위로 조금 더", "여기까지만" after 20 seconds, an untrusted profile and guidance by the standard range.
+
+Not checked (needs the iPhone and a real face)
+- Which side of the ring fills when the head turns. From the code the nose toward the screen's right gives a positive yaw and a lifted chin gives a negative pitch; the photos support the pitch sign. Nobody has seen it on the device.
+- How many frames one lap collects, whether Vision keeps reading pitch through 10 to 13 degrees up and down, and how well the look index read on a turned head fits the line.
+- Everything in the earlier lists (jitter of the live angles, the OK line, the field-of-view and eye-line constants).
+
 ## 2026-12-26 05:16: closer to the standard selfies, second pass (Claude, cloud)
 
 Same instruction as the entry below (예랑님 04:33: keep improving until 07:00, standard selfies first). DESIGN.md 12-3 item 8 was updated before each change.

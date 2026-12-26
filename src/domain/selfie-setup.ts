@@ -16,7 +16,7 @@ import { heldSideways, readSelfie, type SelfiePitches, type SelfieSpot, type Sel
 export type SetupStep = 'center' | 'circle';
 
 /** 동그란 창의 자리. x, y는 창 가운데(화면 대비 0~1), diameter는 화면 가로 대비 지름. 화면을 그릴 때도 이 값을 쓴다. */
-export const SETUP_WINDOW = { x: 0.5, y: 0.44, diameter: 0.8 } as const;
+export const SETUP_WINDOW = { x: 0.5, y: 0.41, diameter: 0.76 } as const;
 
 /** 원 둘레를 나눈 칸 수. 0번 칸은 화면 오른쪽이고 시계 반대 방향으로 센다(3번이 위, 6번이 왼쪽, 9번이 아래). */
 export const RING_SECTORS = 12;
