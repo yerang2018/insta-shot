@@ -176,13 +176,32 @@ test('얼굴이 원 밖이거나 멀거나 가깝거나 돌아가 있으면 시�
   assert.deepEqual([none.hint, setupPhrase(none)], ['no-face', SELFIE_PHRASES['no-face']]);
   const sideways = setup.update(seen(AVERAGE, 8, 0, 0, { phoneRoll: 80 }), 9100);
   assert.deepEqual([sideways.hint, setupPhrase(sideways)], ['sideways', SELFIE_PHRASES.sideways]);
-  // 위아래 각도를 못 잰 장면(딱 0)으로는 정면을 삼지 않는다.
-  assert.equal(walk(createSelfieSetup(table(spot('a'))), AVERAGE, [{ pitch: 0, ms: 1500 }]).out.step, 'center');
   // 맞추다가 벗어나면 처음부터 다시 센다.
   const again = createSelfieSetup(table(spot('a')));
   const part = walk(again, AVERAGE, [{ ms: 600 }, { ms: 200, over: { x: 0.2 } }, { ms: 600 }]);
   assert.equal(part.out.step, 'center');
   assert.equal(walk(again, AVERAGE, [{ ms: 400 }], part.at).out.step, 'circle');
+});
+
+test('위아래 각도를 못 읽는 폰에서도 막히지 않는다: 좌우로만 돌려도 끝나고, 기준 셀카의 각도로 안내한다', () => {
+  // 각도가 딱 0이면 못 잰 것이다. 그런 폰에서 "얼굴이 안 보여요"만 뜨며 첫 걸음에 갇히면 안 된다.
+  const setup = createSelfieSetup(table(spot('a')));
+  let step = walk(setup, AVERAGE, [{ pitch: 0, ms: 1000 }]);
+  assert.deepEqual([step.out.step, step.out.hint], ['circle', null]);
+  step = walk(setup, AVERAGE, [{ pitch: 0, yaw: 18, ms: 1500 }], step.at);
+  assert.equal(step.out.step, 'circle');
+  assert.ok(step.out.progress > 0.4 && step.out.progress < 0.7, String(step.out.progress));
+  assert.deepEqual([step.out.ring[3], step.out.ring[9], step.out.ring[6]], [1, 1, 0], '오른쪽으로 돌리면 위아래 칸까지 차고, 왼쪽 칸은 아직이다');
+  step = walk(setup, AVERAGE, [{ pitch: 0, ms: 300 }, { pitch: 0, yaw: -18, ms: 1500 }], step.at);
+  assert.equal(step.out.step, 'done');
+  assert.equal(step.out.profile!.fitted, false);
+  assert.equal(step.out.profile!.samples, 0);
+  // 정면을 맞추는 동안 한두 장면만 각도를 놓친 것이면 읽힌 장면으로 정면을 삼고 평소대로 한다.
+  const mixed = createSelfieSetup(table(spot('a')));
+  const from = walk(mixed, AVERAGE, [{ ms: 400 }, { pitch: 0, ms: 200 }, { ms: 400 }]);
+  assert.equal(from.out.step, 'circle');
+  const up = walk(mixed, AVERAGE, [{ pitch: FRONT - 13, ms: 600 }], from.at).out.ring;
+  assert.deepEqual([up[3], up[0]], [1, 0]);
 });
 
 test('한동안 안 차면 비어 있는 쪽을 말하고, 오래 걸리면 모은 것만으로 끝낼 수 있다', () => {
