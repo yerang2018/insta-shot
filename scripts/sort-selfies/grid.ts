@@ -112,14 +112,60 @@ function search(image: Pixels, region: Region, background: number, depth: number
   return found;
 }
 
+/** 휴대폰 화면: 칸이 화면 너비를 꽉 채우는 3열이라 줄 간격을 미리 안다. */
+const PHONE_COLUMNS = 3;
+/** 줄여서 녹화된 화면에서는 가는 줄이 옆 사진과 섞여 흐려진다. 그래서 색을 더 봐주는 대신, 줄이 정해진 간격으로 놓였는지를 본다. */
+const SOFT_TOLERANCE = 52, SOFT_SHARE = 0.9;
+/** 칸 안이 바탕색 줄로 이만큼 차 있으면 사진이 아니라 글이 있는 화면이다. */
+const MAX_BLANK = 0.6;
+
+/** 휴대폰 화면 캡처와 화면 기록에서 온전한 칸을 찾는다. 위아래가 머리글이나 화면 끝에 가린 줄은 뺀다. */
+function phoneTiles(image: Pixels, background: number): Box[] {
+  const { width, height, data } = image;
+  const soft = (x: number, y: number) => { const at = (y * width + x) * 4; return Math.abs((data[at]! * 3 + data[at + 1]! * 6 + data[at + 2]!) / 10 - background) <= SOFT_TOLERANCE; };
+  const blank: boolean[] = [];
+  for (let y = 0; y < height; y++) { let same = 0; for (let x = 0; x < width; x += 2) if (soft(x, y)) same++; blank.push(same >= Math.ceil(width / 2) * SOFT_SHARE); }
+  const near = (from: number, to: number) => { for (let y = from; y <= to; y++) if (blank[y]) return true; return false; };
+  const between = (x: number, top: number, bottom: number) => { let same = 0; for (let y = top; y < bottom; y++) if (soft(x, y)) same++; return same >= (bottom - top) * SOFT_SHARE; };
+  const across = width / PHONE_COLUMNS;
+  let best: { rows: number[]; period: number }[] = [];
+  for (const aspect of TILE_ASPECTS) for (const extra of [0, 1, 2]) {
+    const period = across / aspect + extra * 0.5;
+    if (across < MIN_TILE_WIDTH) continue;
+    for (let phase = 1; phase < period; phase++) {
+      const rows: number[] = [];
+      for (let k = 0; phase + (k + 1) * period < height; k++) {
+        const top = Math.round(phase + k * period), bottom = Math.round(phase + (k + 1) * period);
+        // 칸 위와 아래에는 바탕색 줄이 있고, 칸이 시작하고 끝나는 곳은 사진이어야 한다. 머리글이 덮은 칸은 여기서 걸린다.
+        if (!near(top - 1, top + 1) || !near(bottom - 1, bottom + 1) || near(top + 4, top + 7) || near(bottom - 7, bottom - 4)) continue;
+        let empty = 0; for (let y = top; y < bottom; y++) if (blank[y]) empty++;
+        if (empty > period * MAX_BLANK) continue;
+        const gaps = Array.from({ length: PHONE_COLUMNS - 1 }, (_, c) => Math.round(across * (c + 1)));
+        if (gaps.every((middle) => [0, -1, 1, -2, 2, -3, 3].some((step) => between(middle + step, top + 3, bottom - 3)))) rows.push(top);
+      }
+      const most = best[0]?.rows.length ?? 1;
+      if (rows.length > most) best = [];
+      if (rows.length >= Math.max(1, most)) best.push({ rows, period });
+    }
+  }
+  // 한두 픽셀 위아래로 옮겨도 똑같이 맞으므로 그 가운데를 고른다. 가는 줄과 섞인 가장자리는 두 픽셀씩 덜어 낸다.
+  const pick = best.filter((one) => one.period === best[0]!.period);
+  const { rows, period } = pick[pick.length >> 1] ?? { rows: [], period: 0 };
+  return rows.flatMap((top) => Array.from({ length: PHONE_COLUMNS }, (_, c) => {
+    const left = Math.round(across * c) + (c ? 2 : 0), right = Math.round(across * (c + 1)) - (c < PHONE_COLUMNS - 1 ? 2 : 0);
+    return { x: left, y: top + 2, width: right - left, height: Math.round(period) - 4 };
+  }));
+}
+
 /**
  * 사진 칸을 위에서 아래, 왼쪽에서 오른쪽 순서로 돌려준다. 바둑판이 아니면 빈 목록.
- * 위아래가 화면 밖으로 잘린 줄은 가로세로 비가 맞지 않아 저절로 빠진다.
+ * 위아래가 화면 밖으로 잘리거나 머리글에 가린 줄은 뺀다. 휴대폰 화면으로 먼저 보고, 아니면 컴퓨터 화면으로 본다.
  */
 export function findTiles(image: Pixels): Box[] {
+  const most = (tries: Box[][]) => tries.sort((a, b) => b.length - a.length)[0]!;
+  if (image.height > image.width) { const phone = most([255, 0].map((background) => phoneTiles(image, background))); if (phone.length) return phone; }
   const whole = { left: 0, top: 0, right: image.width, bottom: image.height };
-  const tries = [255, 0, 18].map((background) => search(image, whole, background, 2));
-  const best = tries.sort((a, b) => b.length - a.length)[0]!;
+  const best = most([255, 0, 18].map((background) => search(image, whole, background, 2)));
   // 한 화면의 칸은 높이가 모두 같다. 가장 흔한 높이와 다른 줄은 잘렸거나 다른 것이다.
   const common = best.map((box) => box.height).sort((a, b) => a - b)[best.length >> 1] ?? 0;
   return best.filter((box) => Math.abs(box.height - common) <= 3);

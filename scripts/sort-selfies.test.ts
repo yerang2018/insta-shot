@@ -37,9 +37,25 @@ test('아이폰 프로필 화면에서 온전한 칸만 위에서부터 찾는�
     const { image, tile, high, top } = phone(background);
     const tiles = findTiles(image);
     assert.equal(tiles.length, 9, `바탕 ${background}: ${tiles.length}칸`); // 네 번째 줄은 화면 밖으로 잘렸다
-    assert.ok(Math.abs(tiles[0]!.y - top) <= 1 && tiles[0]!.x <= 1);
-    for (const box of tiles) { assert.ok(Math.abs(box.width - tile) <= 2); assert.ok(Math.abs(box.height - high) <= 1); }
+    // 가장자리는 두 픽셀씩 덜어 내므로 칸보다 크면 안 되고, 5픽셀 넘게 작아도 안 된다.
+    assert.ok(tiles[0]!.y >= top && tiles[0]!.y <= top + 4 && tiles[0]!.x <= 1);
+    for (const box of tiles) { assert.ok(box.width <= tile + 1 && box.width >= tile - 5, `너비 ${box.width}`); assert.ok(box.height <= high && box.height >= high - 6, `높이 ${box.height}`); }
   }
+});
+
+test('줄여서 녹화된 화면에서도 가는 줄을 찾고, 머리글에 가린 줄은 뺀다', () => {
+  const { image } = phone(255), width = 886, height = 1918, data = new Uint8ClampedArray(width * height * 4);
+  // 넓이 평균으로 줄인다. 3픽셀짜리 줄이 2.3픽셀이 되면서 옆 사진과 섞인다.
+  const ratio = image.width / width;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) for (let c = 0; c < 3; c++) {
+    let sum = 0, count = 0;
+    for (let v = Math.floor(y * ratio); v < (y + 1) * ratio && v < image.height; v++) for (let u = Math.floor(x * ratio); u < (x + 1) * ratio; u++) { sum += image.data[(v * image.width + u) * 4 + c]!; count++; }
+    data[(y * width + x) * 4 + c] = sum / count;
+  }
+  assert.equal(findTiles({ data, width, height }).length, 9);
+  // 첫 줄의 위쪽을 흰 머리글이 덮으면 그 줄만 빠진다.
+  for (let y = 0; y < 450; y++) for (let x = 0; x < width * 4; x++) data[y * width * 4 + x] = 255;
+  assert.equal(findTiles({ data, width, height }).length, 6);
 });
 
 test('컴퓨터 화면에서 옆 메뉴가 있어도 바둑판을 찾는다', () => {

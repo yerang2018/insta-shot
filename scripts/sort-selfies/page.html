@@ -50,6 +50,9 @@ const post = async (path, body) => { const reply = await fetch(path, { method: '
 const load = (src) => new Promise((ok, fail) => { const image = new Image(); image.onload = () => ok(image); image.onerror = fail; image.src = src; });
 const canvasOf = (width, height) => { const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; return [canvas, canvas.getContext('2d', { willReadFrequently: true })]; };
 
+/** 화면 기록을 이만큼씩 건너뛰며 본다(초). 두 번 잇달아 화면이 그대로면 멈춘 것이다. */
+const STILL_STEP = 0.2, STILL_CHANGE = 1.5;
+
 /** 겹쳐 캡처한 같은 사진을 알아보는 작은 흑백 그림. */
 function thumbOf(source, x, y, width, height) {
   // 한 번에 너무 작게 줄이면 띄엄띄엄 집어서, 두 번에 나누어 줄인다.
@@ -59,15 +62,39 @@ function thumbOf(source, x, y, width, height) {
   const { data } = last.getImageData(0, 0, THUMB_SIDE, THUMB_SIDE);
   return Array.from({ length: THUMB_SIDE * THUMB_SIDE }, (_, i) => Math.round(data[i * 4] * 0.3 + data[i * 4 + 1] * 0.59 + data[i * 4 + 2] * 0.11));
 }
-async function cutOne(path) {
+const pieces = (whole, tiles) => tiles.map((box) => {
+  const [piece, draw] = canvasOf(box.width, box.height); draw.drawImage(whole, box.x, box.y, box.width, box.height, 0, 0, box.width, box.height);
+  return { jpeg: piece.toDataURL('image/jpeg', 0.95).split(',')[1], thumb: thumbOf(whole, box.x, box.y, box.width, box.height) };
+});
+/** 화면 기록에서 스크롤이 멈춘 화면만 골라 사진을 잘라 낸다. 움직이는 동안의 화면은 흐려서 쓰지 않는다. */
+async function cutVideo(path, tell) {
+  const video = document.createElement('video'); video.muted = true; video.preload = 'auto';
+  await new Promise((ok, fail) => { video.onloadeddata = ok; video.onerror = () => fail(new Error('영상을 열지 못함')); video.src = `/inbox?path=${encodeURIComponent(path)}`; });
+  const seek = (time) => new Promise((ok, fail) => { video.onseeked = ok; video.onerror = fail; video.currentTime = time; });
+  const width = video.videoWidth, height = video.videoHeight, [whole, context] = canvasOf(width, height), [, small] = canvasOf(48, 96);
+  let before = null, taken = null, found = 0;
+  for (let time = 0; time < video.duration; time += STILL_STEP) {
+    await seek(time); small.drawImage(video, 0, 0, 48, 96);
+    const { data } = small.getImageData(0, 0, 48, 96), now = data.filter((_, i) => i % 4 === 1);
+    const change = (other) => other ? now.reduce((sum, value, i) => sum + Math.abs(value - other[i]), 0) / now.length : Infinity;
+    const still = change(before) < STILL_CHANGE; before = now;
+    // 멈춰 있고, 앞에서 이미 자른 화면이 아닐 때만 자른다.
+    if (!still || change(taken) < STILL_CHANGE) continue;
+    taken = now; context.drawImage(video, 0, 0, width, height);
+    const tiles = findTiles(context.getImageData(0, 0, width, height));
+    if (tiles.length) { const { added } = await post('/cut', { path, more: true, tiles: pieces(whole, tiles) }); found += added; }
+    tell(Math.min(99, Math.round(time / video.duration * 100)), found);
+  }
+  video.removeAttribute('src'); video.load();
+  return post('/cut', { path });
+}
+async function cutOne(path, tell) {
+  if (/\.(mp4|mov|m4v|webm)$/i.test(path)) return cutVideo(path, tell);
   const image = await load(`/inbox?path=${encodeURIComponent(path)}`), width = image.naturalWidth, height = image.naturalHeight;
   const [whole, context] = canvasOf(width, height); context.drawImage(image, 0, 0);
   const tiles = findTiles(context.getImageData(0, 0, width, height));
   if (!tiles.length) return post('/cut', { path, whole: { thumb: thumbOf(whole, 0, 0, width, height) } });
-  return post('/cut', { path, tiles: tiles.map((box) => {
-    const [piece, draw] = canvasOf(box.width, box.height); draw.drawImage(whole, box.x, box.y, box.width, box.height, 0, 0, box.width, box.height);
-    return { jpeg: piece.toDataURL('image/jpeg', 0.95).split(',')[1], thumb: thumbOf(whole, box.x, box.y, box.width, box.height) };
-  }) });
+  return post('/cut', { path, tiles: pieces(whole, tiles) });
 }
 
 let photos = [], choices = {}, at = 0, busy = false;
@@ -143,7 +170,7 @@ $('next').addEventListener('click', () => { $('next').blur(); next(); });
 try {
   let state = await (await fetch('/state')).json();
   const failed = [];
-  for (const [index, path] of state.waiting.entries()) { say(`받은 화면을 한 장씩 자르고 있어요. ${index + 1} / ${state.waiting.length}`); try { await cutOne(path); } catch (error) { console.error(error); failed.push(path); } }
+  for (const [index, path] of state.waiting.entries()) { const text = `받은 것을 한 장씩 자르고 있어요. ${index + 1} / ${state.waiting.length}`; say(text); try { await cutOne(path, (percent, found) => say(`${text}\n화면 기록 ${percent}% · 찾은 사진 ${found}장`)); } catch (error) { console.error(error); failed.push(path); } }
   say('얼굴이 있는 사진을 고르고 있어요. 300장이면 몇 분 걸려요.');
   state = await post('/read', {});
   if (failed.length) console.warn('열지 못한 파일', failed);

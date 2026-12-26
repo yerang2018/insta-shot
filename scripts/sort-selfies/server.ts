@@ -4,14 +4,14 @@
  *          npm run sort-selfies -- 폴더 [--port 4180]
  *
  * 폴더 모양
- *   inbox/      받은 것을 넣는 곳. 바둑판 캡처도, 사진 한 장도 된다. 한 사람(계정)의 것은 한 폴더에 모은다(inbox/a, inbox/b).
+ *   inbox/      받은 것을 넣는 곳. 바둑판을 내리며 찍은 화면 기록, 바둑판 캡처, 사진 한 장 모두 된다. 한 사람(계정)의 것은 한 폴더에 모은다(inbox/a, inbox/b).
  *               폴더 이름에 계정 이름이나 사람 이름을 쓰지 않는다.
  *   photos/     한 장씩 자른 사진과 읽은 값(.json). 이 도구가 만든다.
  *   sort.json   어느 사진이 누구 묶음인지, 예랑님이 무엇으로 나눴는지. 이 도구가 만든다.
  * 사진과 이 파일들은 커밋하지 않는다(local-notes 아래에 둔다). 밖으로 보내는 것은 없다.
  */
 import { execFile, execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -34,16 +34,17 @@ export type SortFile = {
 };
 
 const TYPES: Record<string, string> = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.heic': 'image/jpeg' };
-const isImage = (name: string) => extname(name).toLowerCase() in TYPES;
+const VIDEO_TYPES: Record<string, string> = { '.mp4': 'video/mp4', '.mov': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm' };
+const isUsable = (name: string) => { const ending = extname(name).toLowerCase(); return ending in TYPES || ending in VIDEO_TYPES; };
 const MAX_BODY = 80_000_000;
 
-/** inbox의 사진들. 폴더 한 겹까지 본다. 묶음은 폴더 이름이고, 폴더 없이 넣은 것은 파일마다 따로 묶는다. */
+/** inbox의 사진과 화면 기록들. 폴더 한 겹까지 본다. 묶음은 폴더 이름이고, 폴더 없이 넣은 것은 파일마다 따로 묶는다. */
 export function listInbox(root: string): { path: string; group: string }[] {
   const inbox = join(root, 'inbox');
   if (!existsSync(inbox)) return [];
   return readdirSync(inbox).filter((name) => !name.startsWith('.')).sort().flatMap((name) => {
-    if (statSync(join(inbox, name)).isDirectory()) return readdirSync(join(inbox, name)).filter(isImage).sort().map((file) => ({ path: `${name}/${file}`, group: name }));
-    return isImage(name) ? [{ path: name, group: name }] : [];
+    if (statSync(join(inbox, name)).isDirectory()) return readdirSync(join(inbox, name)).filter(isUsable).sort().map((file) => ({ path: `${name}/${file}`, group: name }));
+    return isUsable(name) ? [{ path: name, group: name }] : [];
   });
 }
 
@@ -82,7 +83,8 @@ export function createSorter(root: string, read: ((photos: string) => Promise<vo
     return { waiting: listInbox(root).map((item) => item.path).filter((path) => !done.has(path)), photos: shown, hidden, choices: sort.choices };
   };
 
-  type Cut = { tiles?: { jpeg: string; thumb: number[] }[]; whole?: { thumb: number[] } };
+  /** more가 true면 같은 파일에서 더 보낼 칸이 있다(화면 기록은 멈춘 화면마다 나누어 보낸다). */
+  type Cut = { tiles?: { jpeg: string; thumb: number[] }[]; whole?: { thumb: number[] }; more?: boolean };
   const cut = (path: string, body: Cut) => {
     const item = listInbox(root).find((one) => one.path === path);
     if (!item || sort.done.includes(path)) return { added: 0, same: 0 };
@@ -97,7 +99,8 @@ export function createSorter(root: string, read: ((photos: string) => Promise<vo
       const from = openable(join(root, 'inbox', path));
       add(body.whole.thumb, (file) => copyFileSync(from, file), extname(from).toLowerCase());
     }
-    sort.done.push(path); save();
+    if (!body.more) sort.done.push(path);
+    save();
     return { added, same };
   };
 
@@ -135,6 +138,16 @@ export function createSorter(root: string, read: ((photos: string) => Promise<vo
       if (url.pathname === '/state') return json(state());
       if (url.pathname === '/inbox') {
         const item = listInbox(root).find((one) => one.path === url.searchParams.get('path'));
+        const video = item && VIDEO_TYPES[extname(item.path).toLowerCase()];
+        if (item && video) {
+          // 브라우저가 영상의 원하는 때로 건너뛰려면 조각으로 받을 수 있어야 한다.
+          const path = join(root, 'inbox', item.path), size = statSync(path).size, range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '');
+          const start = range ? Number(range[1]) : 0, end = range && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+          if (start > end) { response.writeHead(416, { 'content-range': `bytes */${size}` }); response.end(); return; }
+          response.writeHead(range ? 206 : 200, { 'content-type': video, 'accept-ranges': 'bytes', 'content-length': end - start + 1, 'cache-control': 'no-store', ...(range ? { 'content-range': `bytes ${start}-${end}/${size}` } : {}) });
+          createReadStream(path, { start, end }).on('error', () => response.destroy()).pipe(response);
+          return;
+        }
         if (item) return send(200, TYPES[extname(item.path).toLowerCase()]!, readFileSync(openable(join(root, 'inbox', item.path))));
       }
       if (url.pathname === '/photo') {
