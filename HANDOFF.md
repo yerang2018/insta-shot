@@ -15,7 +15,8 @@ What changed
 Checked
 - Cloud: typecheck, 326 tests (4 new for the waiting list), and the browser stand-in run of the face setup through to OK (the stand-in cannot save to an album or mirror a real camera).
 - Mac: typecheck and 322 tests on b0bad98, Release build 23:45:57 to 23:46:58.
-- Not checked: anything on the phone. The install failed twice because the iPhone 13 showed as unavailable (locked); 예랑님 was asked to unlock it. On a real face: whether the ring now fills on the turned side, whether the selfie guidance left/right is right, whether the saved selfie looks like the preview in Photos, and whether any shot was really missing from the album (asked 예랑님; no failure has been seen by us). No photo was taken (night).
+- Install (added 2026-12-27 00:28): the Mac built 35d73bb (this entry's code: b0bad98 plus the waiting list) from 23:53:58 to 23:55:18, typecheck clean and 326 tests there. The phone stayed unavailable until 예랑님 wrote "설치해" at 00:27. At 00:27:41 devicectl listed the iPhone 13 as "available (paired)", and the install printed "App installed:" with bundleID com.kangducheol.insta-shot, finished 00:27:49. The app was not launched, the camera was not opened and no photo was taken. Rollback builds kept on the Mac: f788ac3 (the build that was on the phone), 543bd2e, 759717f.
+- Not checked: anything in the running app on the phone. The first two install tries (23:47) failed because the iPhone 13 showed as unavailable (locked). On a real face: whether the ring now fills on the turned side, whether the selfie guidance left/right is right, whether the saved selfie looks like the preview in Photos, and whether any shot was really missing from the album (asked 예랑님; no failure has been seen by us). No photo was taken (night).
 
 ## 2026-12-26 17:58: the face setup works like the Face ID setup (Claude, cloud)
 
