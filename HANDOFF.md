@@ -2,6 +2,21 @@
 
 Dated log, newest first: what was done, why, and what was really tested. Older entries can differ from today; DESIGN.md is the source of truth. Continue this existing project; do not scaffold a replacement.
 
+## 2026-12-27 00:45: a page for sorting selfies into good and not good, with reasons (Claude, cloud)
+
+예랑님 asked (00:34) to have the browser agent collect a few hundred influencer selfies from Instagram, so they can sort them into good and not good and the app can learn the line; at 00:37 they added that each choice should carry its reasons. Automated collection was declined (Instagram's terms; their own account is at risk), and so were Unsplash and Pexels (their terms forbid use in AI datasets). Instead 예랑님 captures profile grid screens by hand, and not-good examples come from the Selfies album.
+
+What was added (`scripts/sort-selfies/`, `npm run sort-selfies`; the app itself is unchanged)
+- `grid.ts` finds the photo tiles in a grid capture (phone or desktop, white or dark). Rows cut off by the screen edge are left out. A 16×16 grey thumbnail drops the same photo captured twice.
+- `server.ts` serves only on 127.0.0.1, keeps everything in `local-notes/selfie-sort` (ignored by git), reads faces with the app's own PoseReader on the Mac, and hides photos with no face, a very small face or landscape shape. Choices are saved after every photo.
+- `page.html`: arrow keys for good, not good, "not a selfie" and undo; then number keys for the reasons (`reasons.ts`), which may be left empty. Keys are matched by position, so a Korean keyboard layout works.
+- DESIGN.md 12-3 item 11.
+
+Checked
+- Cloud: typecheck, 7 new tests, and a browser run with drawn stand-in captures (three grid captures with overlap plus one photo gave the expected 25 photos; reasons, note, undo and reload worked).
+- Mac: the 43 standard selfies shrunk to 390×520 and read again: a face in all 43; median difference pitch 0.8, roll 0.9, yaw 0.9 degrees (90th percentile 1.9, 2.1, 3.3).
+- Not checked: a real Instagram capture (the tile finder was written from the known 3:4 layout, not from a real screen), HEIC originals, and the page on the Mac.
+
 ## 2026-12-26 23:52: the front camera is fixed to mirror mode, and no shot may miss the album (Claude, Mac and cloud)
 
 예랑님 tried f788ac3 on the phone and wrote at 23:42: the ring fills on the opposite side (turning the head right must fill the right side), selfies are saved flipped although they should be saved as the mirror preview shows them, and every photo taken must go to the gallery automatically.
