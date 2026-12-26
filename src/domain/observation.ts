@@ -26,8 +26,9 @@ export type Observation = {
   face?: ObservedFace;
   /**
    * VisionCamera Frame.isMirrored 그대로(사진에는 없다). "이 장면을 아직 좌우로 뒤집어야 출력(미리보기)과 같아진다"는 뜻이다.
-   * 장면 자체가 뒤집혔다는 뜻이 아니다. 앞 카메라 + enablePhysicalBufferRotation + mirrorMode 'auto'이면
+   * 장면 자체가 뒤집혔다는 뜻이 아니다. 앞 카메라 + enablePhysicalBufferRotation + mirrorMode 'on'이면
    * 장면이 이미 미리보기처럼 거울로 들어오므로 늘 false다. 그러니 true일 때만 mirrorObservation을 한 번 쓴다.
+   * mirrorMode 'auto'는 쓰지 않는다. 그때 VisionCamera는 isMirrored를 늘 false로 주지만 앞 카메라 장면은 뒤집히지 않고 들어온다(2026-12-26).
    */
   mirrored?: boolean;
   /** 사진에서 실제로 읽은 부분(0~1). 화면 캡처의 위아래 띠를 잘라 냈을 때만 있다. 다른 좌표는 모두 이 안을 기준으로 한다. */

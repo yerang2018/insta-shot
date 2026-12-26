@@ -308,7 +308,8 @@ export default function CaptureScreen({ recommend, theme, startFront, references
       if (!read) return;
       lastAspect.current = read.frameAspect;
       // 앞 카메라 화면은 거울처럼 보인다. mirrored는 "이 장면을 아직 뒤집어야 화면과 같아진다"는 표시(VisionCamera isMirrored)다.
-      // 지금 설정(enablePhysicalBufferRotation)에서는 장면이 이미 화면처럼 뒤집혀 들어와 늘 false이고, true일 때만 한 번 뒤집는다.
+      // 앞 카메라는 mirrorMode 'on'이라 장면이 화면처럼 거울로 뒤집혀 들어와 늘 false이고, true일 때만 한 번 뒤집는다.
+      // ('auto'에서는 isMirrored가 늘 false인데 장면은 뒤집히지 않고 들어와서, 고개 방향과 좌우가 화면과 반대로 읽혔다. 예랑님 2026-12-26 확인.)
       const seen = read.mirrored === true ? mirrorObservation(read) : read;
       const tilt = readTilt(gravity.current.x, gravity.current.y, seen.frameAspect, lastRotation.current, gravity.current.z);
       if (tilt.rollDegrees != null) seen.rollDegrees = tilt.rollDegrees;
@@ -489,7 +490,7 @@ export default function CaptureScreen({ recommend, theme, startFront, references
 
   return <View style={s.root}>
     <View style={[s.preview, { top: previewTop, width, height: previewHeight }]} {...pinchResponder.panHandlers}>
-      {hasPermission && device ? <Camera style={StyleSheet.absoluteFill} device={device} isActive outputs={outputs} zoom={switching ? undefined : activeZoom} resizeMode="cover"
+      {hasPermission && device ? <Camera style={StyleSheet.absoluteFill} device={device} isActive outputs={outputs} mirrorMode={facing === 'front' ? 'on' : 'off'} zoom={switching ? undefined : activeZoom} resizeMode="cover"
         ref={camera} onConfigured={() => setConnectedId(device.id)}
         onStarted={() => setRunning(true)} onStopped={() => { setRunning(false); live.current.session?.reset(); setShown(null); setLimb(null); }}
         onInterruptionStarted={(reason) => {
