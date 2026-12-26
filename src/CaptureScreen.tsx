@@ -513,7 +513,7 @@ export default function CaptureScreen({ recommend, theme, startFront, references
       {overlay && <ReferenceOverlay key={references.map((photo) => photo.uri).join('|')} references={references} />}
       <GuideLayer width={width} height={previewHeight} frameAspect={scene.aspect} rotation={scene.rotation} recipe={guiding ? recipe : null}
         phrase={overlay || setupOn ? null : phrase} ready={ready} rollDegrees={scene.roll} showLevel={level} limb={guiding ? limb : null} figure={guiding ? figure : null} face={selfieOn && !setupOn ? selfie.box : null} debug={debugOn && (guiding || selfieOn) ? debugText : null} />
-      {setupOn && setup && <FaceCircle width={width} height={previewHeight} ring={setup.ring} phrase={phrase} note={SETUP_NOTE} toward={setup.toward} done={setup.step === 'done'} />}
+      {setupOn && setup && <FaceCircle width={width} height={previewHeight} ring={setup.ring} phrase={phrase ?? SETUP_PHRASES.center} note={SETUP_NOTE} toward={setup.toward} done={setup.step === 'done'} />}
       {overlay && phrase && <View pointerEvents="none" style={s.lowPhraseRow}><Text style={[s.lowPhrase, ready && { backgroundColor: '#30D158', color: '#06210D' }]}>{phrase}</Text></View>}
       {focusMark && <Animated.View pointerEvents="none" style={[s.focusMark, { width: width * 0.19, height: width * 0.19, left: focusMark.x - width * 0.095, top: focusMark.y - width * 0.095,
         opacity: focusFade, transform: [{ scale: focusFade.interpolate({ inputRange: [0, 1], outputRange: [1.35, 1] }) }] }]} />}
