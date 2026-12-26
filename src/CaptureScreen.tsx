@@ -14,10 +14,10 @@ import { createGuidanceSession, type GuidanceOutput } from './domain/guidance-se
 import { MAX_SHOWN_ZOOM, activeLensIndex, lensPresets, nextDragZoom, nextPinchZoom, shownZoomLabel } from './domain/lens';
 import { mirrorObservation } from './domain/observation';
 import { observationFromValues } from './domain/observation-values';
-import { AUTO_CARD_NAME, CARD_PICKING_NAME, cardNames, CHOSEN_PHRASE, compositionName, FIGURE_NOTE, FOLLOWING_PHRASE, FRAMING_NAMES, PHRASES, PICKING_PHRASE, recommendBasis, selfieBasis, selfiePhrase, selfieProfileNote, selfieScoreLabel, selfieScoreSpoken, selfieTableBasis, SETUP_PHRASES, SETUP_SUMMARIES, setupPhrase, setupProgressLabel, SIDE_NAMES, themeBasis, themeName } from './domain/phrases';
+import { AUTO_CARD_NAME, CARD_PICKING_NAME, cardNames, CHOSEN_PHRASE, compositionName, FIGURE_NOTE, FOLLOWING_PHRASE, FRAMING_NAMES, PHRASES, PICKING_PHRASE, recommendBasis, selfieBasis, selfiePhrase, selfieProfileNote, selfieScoreLabel, selfieScoreSpoken, selfieTableBasis, SETUP_NOTE, SETUP_PHRASES, SETUP_SUMMARIES, setupPhrase, setupProgressLabel, SIDE_NAMES, themeBasis, themeName } from './domain/phrases';
 import type { NormalizedBox } from './domain/pose-comparison';
-import { createSelfieSession, heightOf, SCORE_OK } from './domain/selfie';
-import { createSelfieSetup, personalHeights, SETUP_STEPS, setupSummary, type SelfieProfile, type SetupOutput } from './domain/selfie-setup';
+import { createSelfieSession, KIND_LIFT, pitchOf, SCORE_OK } from './domain/selfie';
+import { createSelfieSetup, personalPitches, RING_SECTORS, setupSummary, type SelfieProfile, type SetupOutput } from './domain/selfie-setup';
 import { SELFIES } from './domain/selfie-table';
 import { loadSelfieProfile, saveSelfieProfile } from './services/selfie-profile-store';
 import { cardShapes, type FigureShape } from './domain/theme-figure';
@@ -26,6 +26,7 @@ import PoseFigure from './PoseFigure';
 import type { Photo } from './domain/session';
 import { readTilt, type ScreenRotation } from './domain/tilt';
 import { limbLine } from './domain/pose-limbs';
+import FaceCircle from './FaceCircle';
 import GuideLayer, { type LimbLine } from './GuideLayer';
 import { cautionPhrase, readingPhrase } from './ReferenceCheck';
 import ReferenceOverlay from './ReferenceOverlay';
@@ -42,6 +43,7 @@ const HOT_NOTICE = '폰이 뜨거워서 카메라가 잠깐 멈췄어요. 조금
 const PASSING_NOTICES: Record<string, number> = { [VIDEO_NOTICE]: 2000, ...Object.fromEntries(Object.values(SETUP_SUMMARIES).map((line) => [line, 5000])) };
 /** 다 알려 준 뒤 "다 됐어요"를 띄워 두는 시간(밀리초). 그동안은 안내를 시작하지 않는다. */
 const SETUP_DONE_MS = 1500;
+const EMPTY_RING: readonly number[] = Array.from({ length: RING_SECTORS }, () => 0), FULL_RING: readonly number[] = Array.from({ length: RING_SECTORS }, () => 1);
 /** 점수 글자는 이보다 자주 바꾸지 않는다(밀리초). 숫자가 떨려 보이지 않게 한다. */
 const SCORE_EVERY_MS = 250;
 
@@ -222,36 +224,44 @@ export default function CaptureScreen({ recommend, theme, startFront, references
   const selfieOn = guideOn && facing === 'front';
   const selfieSession = useMemo(() => createSelfieSession(SELFIES), []);
   const [selfie, setSelfie] = useState<{ label: string | null; box: NormalizedBox | null; score: number | null }>({ label: null, box: null, score: null });
-  // 내 얼굴 알려 주기(DESIGN.md 12-3번 7). 기록이 있으면 그 얼굴에 맞춘 폰 높이로 안내한다.
+  // 내 얼굴 알려 주기(DESIGN.md 12-3번 9). 기록이 있으면 그 얼굴에 맞춘 위아래 각도로 안내한다.
   const [profile, setProfile] = useState<SelfieProfile | null>(() => loadSelfieProfile());
-  const heights = useMemo(() => personalHeights(SELFIES, profile), [profile]);
-  useEffect(() => { selfieSession.setHeights(heights); }, [selfieSession, heights]);
+  const pitches = useMemo(() => personalPitches(SELFIES, profile), [profile]);
+  useEffect(() => { selfieSession.setPitches(pitches); }, [selfieSession, pitches]);
   const selfieSetup = useMemo(() => createSelfieSetup(SELFIES), []);
-  /** 알려 주는 중이면 지금 걸음. 아니면 null. */
-  const [setup, setSetup] = useState<Pick<SetupOutput, 'number' | 'progress' | 'stuck'> | null>(null);
+  /** 알려 주는 중이면 지금 걸음과 원이 찬 정도. 아니면 null. */
+  const [setup, setSetup] = useState<Pick<SetupOutput, 'step' | 'progress' | 'ring' | 'toward' | 'stuck'> | null>(null);
   const setupOn = selfieOn && setup != null;
   /** 이번에 카메라를 연 동안 "나중에"를 눌렀는지. 다음에 열면 다시 권한다. */
   const setupLater = useRef(false);
-  const setupDoneUntil = useRef(0);
+  /** 다 찬 원을 잠깐 보여 주는 중인지. 그동안에는 아무것도 재지 않는다. */
+  const setupClosing = useRef(false);
+  const setupDoneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scoreShownAt = useRef(0);
   const startSetup = useCallback(() => {
-    selfieSetup.reset(); selfieSession.reset(); setupDoneUntil.current = 0;
-    setSelfie({ label: null, box: null, score: null }); setShown(null); setSetup({ number: 1, progress: 0, stuck: false });
+    if (setupDoneTimer.current) clearTimeout(setupDoneTimer.current);
+    selfieSetup.reset(); selfieSession.reset(); setupClosing.current = false;
+    setSelfie({ label: null, box: null, score: null }); setShown(null); setSetup({ step: 'center', progress: 0, ring: EMPTY_RING, toward: null, stuck: false });
   }, [selfieSetup, selfieSession]);
   const endSetup = useCallback((made: SelfieProfile | null) => {
-    setSetup(null); selfieSession.reset();
-    if (!made) { setupLater.current = true; setShown(null); return; }
+    selfieSession.reset();
+    if (setupDoneTimer.current) clearTimeout(setupDoneTimer.current);
+    if (!made) { setupClosing.current = false; setSetup(null); setupLater.current = true; setShown(null); return; }
     // 장면 시각은 폰을 켠 뒤로 센 값이라, 기록에는 지금 날짜를 적는다.
     const kept = { ...made, madeAt: Date.now() };
     saveSelfieProfile(kept); setProfile(kept);
-    // "다 됐어요"를 초록불과 함께 잠깐 보여 주고 나서 안내를 시작한다.
-    setupDoneUntil.current = Date.now() + SETUP_DONE_MS;
+    // 다 찬 초록 원과 "다 됐어요"를 잠깐 보여 주고 나서 안내를 시작한다.
+    setupClosing.current = true;
+    setSetup({ step: 'done', progress: 1, ring: FULL_RING, toward: null, stuck: false });
     setShown({ phrase: SETUP_PHRASES.done, ready: true });
-    setNotice(SETUP_SUMMARIES[setupSummary(SELFIES, kept)]);
+    setupDoneTimer.current = setTimeout(() => { setSetup(null); setNotice(SETUP_SUMMARIES[setupSummary(SELFIES, kept)]); }, SETUP_DONE_MS);
   }, [selfieSession]);
+  useEffect(() => () => { if (setupDoneTimer.current) clearTimeout(setupDoneTimer.current); }, []);
+  // 화면에서 알려 주기가 사라진 뒤에야 다시 재기 시작한다. 그 사이에 들어온 장면이 끝난 알려 주기를 다시 끝내지 않게 한다.
+  useEffect(() => { if (!setupOn) setupClosing.current = false; }, [setupOn]);
   // 셀카 안내를 처음 켰는데 기록이 없으면 알려 주기부터 한다(예랑님 2026-12-26). 앞 카메라를 벗어나면 그만둔다.
   useEffect(() => {
-    if (!selfieOn) { setSetup(null); return; }
+    if (!selfieOn) { if (setupDoneTimer.current) clearTimeout(setupDoneTimer.current); setupClosing.current = false; setSetup(null); return; }
     if (!profile && !setupLater.current) startSetup();
   }, [selfieOn, profile, startSetup]);
   pinch.current.swipe = theme && guideOn && facing === 'back' ? stepCard : null;
@@ -268,8 +278,8 @@ export default function CaptureScreen({ recommend, theme, startFront, references
   const [shown, setShown] = useState<Shown | null>(null);
   const [limb, setLimb] = useState<LimbLine | null>(null);
   const [debugText, setDebugText] = useState<string | null>(null);
-  const live = useRef({ session, guiding, debugOn, facing, recommender, guideOn, selfieOn, setupOn, heights });
-  live.current = { session, guiding, debugOn, facing, recommender, guideOn, selfieOn, setupOn, heights };
+  const live = useRef({ session, guiding, debugOn, facing, recommender, guideOn, selfieOn, setupOn, pitches });
+  live.current = { session, guiding, debugOn, facing, recommender, guideOn, selfieOn, setupOn, pitches };
 
   useEffect(() => { session?.reset(); setShown(null); setLimb(null); setDebugText(null); }, [session, guiding]);
   useEffect(() => { selfieSession.reset(); setSelfie({ label: null, box: null, score: null }); setShown(null); setDebugText(null); }, [selfieSession, selfieOn]);
@@ -303,16 +313,21 @@ export default function CaptureScreen({ recommend, theme, startFront, references
       const tilt = readTilt(gravity.current.x, gravity.current.y, seen.frameAspect, lastRotation.current, gravity.current.z);
       if (tilt.rollDegrees != null) seen.rollDegrees = tilt.rollDegrees;
       if (tilt.pitchDownDegrees != null) seen.pitchDownDegrees = tilt.pitchDownDegrees;
+      // 다 찬 원을 보여 주는 동안에는 아무것도 재지 않는다.
+      if (setupClosing.current) return;
       if (live.current.setupOn) {
         // 알려 주는 동안에는 숫자만 모은다. 사진은 찍지 않는다.
         const step = selfieSetup.update(seen, timestamp * 1000);
         if (step.step === 'done') { endSetup(step.profile); return; }
-        const said = setupPhrase(step), progress = Math.round(step.progress * 20) / 20;
+        const said = setupPhrase(step), progress = Math.round(step.progress * 50) / 50;
+        // 눈금은 5% 단위로만 다시 그린다.
+        const ring = step.ring.map((fill) => Math.round(fill * 20) / 20);
         setShown((old) => old?.phrase === said && !old.ready ? old : { phrase: said, ready: false });
-        setSetup((old) => old && old.number === step.number && old.progress === progress && old.stuck === step.stuck ? old : { number: step.number, progress, stuck: step.stuck });
+        // 이미 닫힌 알려 주기(old가 null)는 늦게 온 장면으로 다시 열지 않는다.
+        setSetup((old) => !old || old.step === step.step && old.progress === progress && old.stuck === step.stuck && old.toward === step.toward && old.ring.every((fill, index) => fill === ring[index])
+          ? old : { step: step.step, progress, ring, toward: step.toward, stuck: step.stuck });
         return;
       }
-      if (Date.now() < setupDoneUntil.current) return;
       const output = selfieSession.update(seen, timestamp * 1000);
       const phrase = selfiePhrase(output.instruction, output.strength);
       setShown((old) => old?.phrase === phrase && old.ready === output.ready ? old : { phrase, ready: output.ready });
@@ -333,10 +348,10 @@ export default function CaptureScreen({ recommend, theme, startFront, references
         const basis = (range: readonly number[] | null | undefined, show: (value: number) => string) => range ? `(기준 ${show(range[0]!)}~${show(range[2]!)})` : '';
         const percent = (value: number) => `${Math.round(value * 100)}`, whole = (value: number) => String(Math.round(value) || 0), two = (value: number) => value.toFixed(2);
         setDebugText(!now ? '얼굴 없음' : [
-          `자리 ${spot?.id ?? '-'}`, `폰 높이 ${now.lift == null ? '-' : `${whole(now.lift)}도`}${basis(spot ? heightOf(spot, live.current.heights) : null, whole)}${output.personal ? '(내 얼굴)' : ''}`,
+          `자리 ${spot?.id ?? '-'}`, `폰 높이 ${now.lift == null ? '-' : `${whole(now.lift)}도`}${basis(spot ? KIND_LIFT[spot.kind] : null, whole)}`,
           `크기 ${percent(now.faceHeight)}%${basis(spot?.faceHeight, percent)}`, `가로 ${percent(now.faceX)}%${basis(spot?.faceX, percent)}`, `세로 ${percent(now.faceY)}%${basis(spot?.faceY, percent)}`,
           `기울기 ${whole(now.roll)}도${basis(spot?.roll, whole)}`, `돌림 ${whole(now.yaw)}도${basis(spot?.yaw, whole)}`,
-          `얼굴 각도 ${now.pitch == null ? '-' : `${whole(now.pitch)}도`}${basis(spot?.pitch, whole)}`, `세로 인상 ${now.look == null ? '-' : two(now.look)}${basis(spot?.look, two)}`,
+          `얼굴 각도 ${now.pitch == null ? '-' : `${whole(now.pitch)}도`}${basis(spot ? pitchOf(spot, live.current.pitches) : null, whole)}${output.personal ? '(내 얼굴)' : ''}`, `세로 인상 ${now.look == null ? '-' : two(now.look)}${basis(spot?.look, two)}`,
           `턱 ${now.lower == null ? '-' : two(now.lower)}`, `밝기 ${now.light == null ? '-' : two(now.light)}`,
           `점수 ${output.score ?? '-'}`, `더 뒤집기 ${read.mirrored == null ? '-' : read.mirrored ? '예' : '아니오'}`,
         ].join(' · '));
@@ -492,27 +507,29 @@ export default function CaptureScreen({ recommend, theme, startFront, references
         </View>}
       {/* 카메라 화면은 손가락을 하나만 받는다. 그래서 그 위에 투명한 판을 덮어 두 손가락 확대와 눌러서 초점 맞추기를 받는다. */}
       {hasPermission && device && <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={(event) => focusAt(event.nativeEvent.locationX, event.nativeEvent.locationY)} />}
-      {grid && <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      {grid && !setupOn && <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         {(['33.333%', '66.667%'] as const).map((at) => <React.Fragment key={at}><View style={[s.gridV, { left: at }]} /><View style={[s.gridH, { top: at }]} /></React.Fragment>)}
       </View>}
       {overlay && <ReferenceOverlay key={references.map((photo) => photo.uri).join('|')} references={references} />}
       <GuideLayer width={width} height={previewHeight} frameAspect={scene.aspect} rotation={scene.rotation} recipe={guiding ? recipe : null}
-        phrase={overlay ? null : phrase} ready={ready} rollDegrees={scene.roll} showLevel={level} limb={guiding ? limb : null} figure={guiding ? figure : null} face={selfieOn && !setupOn ? selfie.box : null} debug={debugOn && (guiding || selfieOn) ? debugText : null} />
+        phrase={overlay || setupOn ? null : phrase} ready={ready} rollDegrees={scene.roll} showLevel={level} limb={guiding ? limb : null} figure={guiding ? figure : null} face={selfieOn && !setupOn ? selfie.box : null} debug={debugOn && (guiding || selfieOn) ? debugText : null} />
+      {setupOn && setup && <FaceCircle width={width} height={previewHeight} ring={setup.ring} phrase={phrase ?? SETUP_PHRASES.center} note={SETUP_NOTE} toward={setup.toward} done={setup.step === 'done'} />}
       {overlay && phrase && <View pointerEvents="none" style={s.lowPhraseRow}><Text style={[s.lowPhrase, ready && { backgroundColor: '#30D158', color: '#06210D' }]}>{phrase}</Text></View>}
       {focusMark && <Animated.View pointerEvents="none" style={[s.focusMark, { width: width * 0.19, height: width * 0.19, left: focusMark.x - width * 0.095, top: focusMark.y - width * 0.095,
         opacity: focusFade, transform: [{ scale: focusFade.interpolate({ inputRange: [0, 1], outputRange: [1.35, 1] }) }] }]} />}
       {countdown != null && <View pointerEvents="none" style={s.countdownArea}><Text style={[s.countdown, iconTurn]}>{countdown}</Text></View>}
       {switching && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000' }]} />}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: blink }]} />
-      {lenses.length > 1 && <View style={[s.lensRow, { bottom: width * 0.038, transform: [{ translateX: lensShift }] }]} pointerEvents="box-none" {...lensDragResponder.panHandlers}>{lenses.map((lens, index) => {
+      {lenses.length > 1 && !setupOn && <View style={[s.lensRow, { bottom: width * 0.038, transform: [{ translateX: lensShift }] }]} pointerEvents="box-none" {...lensDragResponder.panHandlers}>{lenses.map((lens, index) => {
         const on = index === activeLensIndex(lenses, activeZoom);
         return <Pressable key={lens.label} accessibilityRole="button" accessibilityLabel={`${lens.label}배`} accessibilityState={{ selected: on }} hitSlop={8}
           onPress={() => onSettings({ zoom: lens.zoom })} style={[s.lens, { width: pill.lens, height: pill.lens, borderRadius: pill.lens / 2 }, on && s.lensOn]}><Text style={[s.lensText, { fontSize: width * 0.039 }, on && { color: YELLOW }, iconTurn]}>{on ? `${shownZoomLabel(lens, activeZoom, oneX)}×` : lens.label}</Text></Pressable>;
       })}</View>}
-      {setupOn && setup && <View pointerEvents="box-none" style={[s.cardBar, { bottom: width * 0.038 + (lenses.length > 1 ? pill.lens + width * 0.028 : 0) }]}>
-        <View accessible accessibilityLabel={setupProgressLabel(setup.number, SETUP_STEPS.length)} style={s.cardLabel}>
-          <Text style={s.cardLabelText} numberOfLines={1}>{setupProgressLabel(setup.number, SETUP_STEPS.length)}</Text>
-          <View style={s.setupTrack}><View style={[s.setupFill, { width: `${Math.round((setup.number - 1 + setup.progress) / SETUP_STEPS.length * 100)}%` }]} /></View>
+      {/* 알려 주는 동안에는 배율 단추를 치우고 맨 아래에 진행 막대만 둔다. */}
+      {setupOn && setup && setup.step !== 'done' && <View pointerEvents="box-none" style={[s.cardBar, { bottom: width * 0.038 }]}>
+        <View accessible accessibilityLabel={`${setupProgressLabel(setup.step === 'circle' ? setup.progress : 0)} · ${SETUP_NOTE}`} style={s.cardLabel}>
+          <Text style={s.cardLabelText} numberOfLines={1}>{setupProgressLabel(setup.step === 'circle' ? setup.progress : 0)}</Text>
+          <View style={s.setupTrack}><View style={[s.setupFill, { width: `${Math.round((setup.step === 'circle' ? setup.progress : 0) * 100)}%` }]} /></View>
         </View>
         {/* 오래 머물면 지금까지 모은 것으로 끝낼 수 있게 한다. 그 전에는 미루기만 할 수 있다. */}
         <Pressable accessibilityRole="button" accessibilityLabel={setup.stuck ? '여기까지만 하고 끝내기' : '나중에 하기'} hitSlop={8}

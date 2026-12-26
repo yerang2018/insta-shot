@@ -41,7 +41,7 @@ export function checkSelfies(photos: Record<string, SelfiePhoto>, config: Selfie
     const row = { id, kind: photo.kind, standard: photo.standard === true };
     if (!best) return [{ ...row, spot: null, score: null, parts: null }];
     const spot = best.flipped ? flipSpot(best.spot) : best.spot;
-    return [{ ...row, spot: spot.id, score: selfieScore(now, spot, config, true, table.faceLight, null, true), parts: selfieScoreParts(now, spot, config, true, table.faceLight, null, true) }];
+    return [{ ...row, spot: spot.id, score: selfieScore(now, spot, config, true, table.faceLight, null), parts: selfieScoreParts(now, spot, config, true, table.faceLight, null) }];
   });
 }
 
